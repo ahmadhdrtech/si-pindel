@@ -14,7 +14,15 @@ jobs:
   test:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      # Repo ini memakai object format SHA-256; actions/checkout belum mendukungnya.
+      - name: Checkout (SHA-256 repo)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.sha }}" || git fetch -q --depth 1 origin "${{ github.ref }}"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -46,7 +54,15 @@ jobs:
           - os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      # Repo ini memakai object format SHA-256; actions/checkout belum mendukungnya.
+      - name: Checkout (SHA-256 repo)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.sha }}" || git fetch -q --depth 1 origin "${{ github.ref }}"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
       - uses: pnpm/action-setup@v4
         with:
           version: 10
@@ -80,7 +96,15 @@ jobs:
     needs: test
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      # Repo ini memakai object format SHA-256; actions/checkout belum mendukungnya.
+      - name: Checkout (SHA-256 repo)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.sha }}" || git fetch -q --depth 1 origin "${{ github.ref }}"
+          git checkout -q FETCH_HEAD
+          git log -1 --oneline
       - uses: pnpm/action-setup@v4
         with:
           version: 10
