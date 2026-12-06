@@ -116,9 +116,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-      - name: Install NDK
-        run: sdkmanager --install "ndk;27.2.12479018"
+      # Runner Ubuntu sudah membawa Android SDK + NDK (ANDROID_HOME, ANDROID_NDK_LATEST_HOME).
+      - name: Android SDK info
+        run: |
+          echo "SDK: $ANDROID_HOME"
+          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+          ls "$ANDROID_HOME/build-tools" | tail -3
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
@@ -128,7 +131,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build APK (arm64)
         env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
           pnpm tauri android init --ci
           pnpm tauri android build --apk --target aarch64 --ci
