@@ -130,9 +130,9 @@ jobs:
           workspaces: src-tauri
       - run: pnpm install --frozen-lockfile
       - name: Build APK (arm64)
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
+          echo "NDK_HOME=$NDK_HOME"
           pnpm tauri android init --ci
           pnpm tauri android build --apk --target aarch64 --ci
       - name: Sign APK
