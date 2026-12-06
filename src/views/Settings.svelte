@@ -1,0 +1,238 @@
+<script lang="ts">
+  import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { api, capturePlugin, errText, PARA_LABEL, SOURCE_LABEL, type Rule } from "../lib/api";
+  import { app } from "../lib/store.svelte";
+
+  let settings = $state<Record<string, unknown>>({});
+  let rules = $state<Rule[]>([]);
+  let hotkey = $state<string | null>(null);
+  let overlay = $state<{ supported: boolean; granted: boolean; running: boolean; powerSave?: boolean } | null>(null);
+
+  let rField = $state<"domain" | "keyword" | "source">("domain");
+  let rPattern = $state("");
+  let rContainer = $state<string>("");
+  let rTag = $state("");
+
+  async function load() {
+    settings = await api.getSettings();
+    rules = await api.listRules();
+    hotkey = await api.hotkeyLabel();
+    overlay = await capturePlugin.overlayStatus().catch(() => null);
+  }
+  $effect(() => {
+    load();
+    const onVis = () => document.visibilityState === "visible" && load();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  });
+
+  const bool = (k: string, d = true) => (settings[k] === undefined ? d : Boolean(settings[k]));
+  async function toggle(k: string, d = true) {
+    const v = !bool(k, d);
+    await api.setSetting(k, v);
+    settings = { ...settings, [k]: v };
+  }
+
+  async function addRule(e: Event) {
+    e.preventDefault();
+    try {
+      await api.createRule(rField, rPattern, rContainer ? Number(rContainer) : null, rTag || null);
+      rPattern = "";
+      rTag = "";
+      rules = await api.listRules();
+      app.notify("Aturan ditambahkan. Berlaku untuk capture berikutnya.");
+    } catch (err) {
+      app.notify(errText(err));
+    }
+  }
+
+  async function delRule(r: Rule) {
+    await api.deleteRule(r.id);
+    rules = await api.listRules();
+  }
+
+  async function bubble() {
+    try {
+      if (!overlay?.granted) {
+        await capturePlugin.requestOverlayPermission();
+        app.notify("Izinkan “Tampilkan di atas aplikasi lain”, lalu kembali ke sini.");
+        return;
+      }
+      if (overlay.running) await capturePlugin.stopBubble();
+      else await capturePlugin.startBubble();
+      await api.setSetting("bubble", !overlay.running);
+      overlay = await capturePlugin.overlayStatus();
+    } catch (err) {
+      app.notify(errText(err));
+    }
+  }
+
+  async function exportData() {
+    try {
+      const r = await api.exportJson();
+      if (app.info?.platform === "android") {
+        await writeText(r.json);
+        app.notify("Backup disalin ke clipboard (juga disimpan di folder aplikasi)");
+      } else {
+        app.notify(`Backup disimpan: ${r.path}`);
+      }
+    } catch (err) {
+      app.notify(errText(err));
+    }
+  }
+
+  const fieldLabel = { domain: "Domain link", keyword: "Kata kunci", source: "Sumber" };
+</script>
+
+<div class="page">
+  <h1>Pengaturan</h1>
+
+  <section class="card block">
+    <h2>Capture</h2>
+    <label class="tog"><input type="checkbox" checked={bool("fetch_meta")} onchange={() => toggle("fetch_meta")} />
+      <span><b>Ambil judul & deskripsi link otomatis</b><br /><span class="faint">Dari Open Graph / oEmbed. Matikan kalau mau 100% offline.</span></span></label>
+    <label class="tog"><input type="checkbox" checked={bool("fetch_thumbnail")} onchange={() => toggle("fetch_thumbnail")} />
+      <span><b>Simpan thumbnail kecil</b><br /><span class="faint">320px, ±15 KB per item.</span></span></label>
+    {#if hotkey}
+      <p class="muted">Tangkap cepat dari mana saja: <kbd>{hotkey}</kbd>. Menutup jendela utama tidak mematikan app (lihat ikon tray).</p>
+    {/if}
+  </section>
+
+  {#if overlay?.supported}
+    <section class="card block">
+      <h2>Gelembung mengambang (Android)</h2>
+      <p class="muted">
+        Gelembung kecil di atas aplikasi lain. Ketuk untuk menyimpan isi clipboard + catatan. Tidak membaca layar dan
+        otomatis sembunyi saat mode hemat baterai.
+      </p>
+      <div class="row wrap">
+        <button class:primary={!overlay.running} onclick={bubble}>
+          {!overlay.granted ? "Beri izin tampil di atas aplikasi" : overlay.running ? "Matikan gelembung" : "Nyalakan gelembung"}
+        </button>
+        {#if overlay.powerSave}<span class="chip accent">Mode hemat baterai aktif</span>{/if}
+      </div>
+      <p class="faint">Cara lain yang paling hemat: tombol Bagikan → Si Pindel di YouTube, IG, TikTok, Telegram, WhatsApp, atau browser.</p>
+    </section>
+  {/if}
+
+  <section class="card block">
+    <h2>Aturan otomatis</h2>
+    <p class="muted">Tanpa AI: kalau cocok, item baru langsung masuk ke tempatnya dan/atau diberi tag.</p>
+    {#if rules.length}
+      <ul class="rules">
+        {#each rules as r (r.id)}
+          <li class="row">
+            <span class="grow">
+              <span class="chip">{fieldLabel[r.field]}</span>
+              <b>{r.field === "source" ? SOURCE_LABEL[r.pattern] ?? r.pattern : r.pattern}</b>
+              →
+              {#if r.container_id}{app.container(r.container_id)?.name ?? "?"}{/if}
+              {#if r.tag}<span class="chip accent">#{r.tag}</span>{/if}
+            </span>
+            <button class="ghost icon" onclick={() => delRule(r)} title="Hapus aturan">✕</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <form class="rule-form" onsubmit={addRule}>
+      <select bind:value={rField}>
+        <option value="domain">Domain link</option>
+        <option value="keyword">Kata kunci</option>
+        <option value="source">Sumber</option>
+      </select>
+      {#if rField === "source"}
+        <select bind:value={rPattern}>
+          <option value="">Pilih sumber…</option>
+          {#each Object.entries(SOURCE_LABEL) as [k, v]}<option value={k}>{v}</option>{/each}
+        </select>
+      {:else}
+        <input bind:value={rPattern} placeholder={rField === "domain" ? "contoh: github.com" : "contoh: resep"} />
+      {/if}
+      <select bind:value={rContainer}>
+        <option value="">(tetap di Inbox)</option>
+        {#each ["project", "area", "resource"] as k}
+          <optgroup label={PARA_LABEL[k as "project"]}>
+            {#each app.activeContainers.filter((c) => c.kind === k) as c}<option value={String(c.id)}>{c.name}</option>{/each}
+          </optgroup>
+        {/each}
+      </select>
+      <input bind:value={rTag} placeholder="tag (opsional)" />
+      <button class="primary" disabled={!rPattern.trim() || (!rContainer && !rTag.trim())}>Tambah</button>
+    </form>
+  </section>
+
+  <section class="card block">
+    <h2>Data</h2>
+    <p class="muted">Semua data tersimpan lokal di perangkat ini (SQLite). Tidak ada akun, tidak ada server.</p>
+    {#if app.stats}
+      <p class="faint">{app.stats.total} item · {app.stats.projects} project · {app.stats.areas} area · {app.stats.resources} resource · {app.stats.outputs} tulisan</p>
+    {/if}
+    <div class="row wrap">
+      <button onclick={exportData}>Ekspor backup (JSON)</button>
+    </div>
+    {#if app.info}<p class="faint path">Lokasi: {app.info.data_dir}</p>{/if}
+  </section>
+
+  <section class="block about">
+    <p class="faint">
+      Si Pindel v{app.info?.version} · Simpenan Piandel · MIT License ·
+      <button class="ghost linkish" onclick={() => openUrl("https://github.com/ahmadhdrtech/si-pindel")}>GitHub</button>
+    </p>
+  </section>
+</div>
+
+<style>
+  .block {
+    padding: 1rem;
+    display: grid;
+    gap: 0.7rem;
+  }
+  .tog {
+    display: flex;
+    gap: 0.7rem;
+    align-items: flex-start;
+    cursor: pointer;
+  }
+  .tog input {
+    width: 20px;
+    height: 20px;
+    margin-top: 0.15rem;
+    flex: none;
+  }
+  kbd {
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.05rem 0.4rem;
+    font-size: 0.85rem;
+  }
+  .rules {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 0.3rem;
+  }
+  .rule-form {
+    display: grid;
+    grid-template-columns: 150px 1fr 1fr 140px auto;
+    gap: 0.5rem;
+  }
+  .path {
+    word-break: break-all;
+  }
+  .about {
+    padding-top: 0;
+  }
+  .linkish {
+    padding: 0;
+    min-height: 0;
+    text-decoration: underline;
+  }
+  @media (max-width: 760px) {
+    .rule-form {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+</style>

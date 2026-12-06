@@ -1,0 +1,84 @@
+import { api, type AppInfo, type Container, type Stats } from "./api";
+
+export type Route =
+  | { name: "inbox" }
+  | { name: "para"; kind: "project" | "area" | "resource" | "archive" }
+  | { name: "container"; id: number }
+  | { name: "item"; id: number }
+  | { name: "search"; q: string; tag: string }
+  | { name: "express" }
+  | { name: "output"; id: number | null; from: number[] }
+  | { name: "settings" }
+  | { name: "quick" };
+
+export function parseHash(hash: string): Route {
+  const [path, qs] = hash.replace(/^#\/?/, "").split("?");
+  const p = path.split("/").filter(Boolean);
+  const params = new URLSearchParams(qs ?? "");
+  switch (p[0]) {
+    case "para":
+      return { name: "para", kind: (p[1] as any) ?? "project" };
+    case "c":
+      return { name: "container", id: Number(p[1]) };
+    case "item":
+      return { name: "item", id: Number(p[1]) };
+    case "search":
+      return { name: "search", q: params.get("q") ?? "", tag: params.get("tag") ?? "" };
+    case "express":
+      return p[1]
+        ? {
+            name: "output",
+            id: p[1] === "new" ? null : Number(p[1]),
+            from: (params.get("items") ?? "").split(",").filter(Boolean).map(Number),
+          }
+        : { name: "express" };
+    case "settings":
+      return { name: "settings" };
+    case "quick":
+      return { name: "quick" };
+    default:
+      return { name: "inbox" };
+  }
+}
+
+export function go(path: string) {
+  location.hash = path.startsWith("#") ? path : `#/${path.replace(/^\//, "")}`;
+}
+
+class AppStore {
+  route = $state<Route>(parseHash(location.hash));
+  containers = $state<Container[]>([]);
+  stats = $state<Stats | null>(null);
+  info = $state<AppInfo | null>(null);
+  toast = $state<string | null>(null);
+  /** Naik setiap kali data berubah supaya view memuat ulang. */
+  version = $state(0);
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    window.addEventListener("hashchange", () => (this.route = parseHash(location.hash)));
+  }
+
+  get activeContainers() {
+    return this.containers.filter((c) => !c.archived);
+  }
+
+  container(id: number | null | undefined) {
+    return id == null ? undefined : this.containers.find((c) => c.id === id);
+  }
+
+  async refresh() {
+    const [containers, stats] = await Promise.all([api.listContainers(true), api.stats()]);
+    this.containers = containers;
+    this.stats = stats;
+    this.version++;
+  }
+
+  notify(msg: string) {
+    this.toast = msg;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => (this.toast = null), 2600);
+  }
+}
+
+export const app = new AppStore();

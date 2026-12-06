@@ -1,0 +1,247 @@
+:root {
+  --bg: #f6f2e8;
+  --surface: #fffdf8;
+  --surface-2: #efe9db;
+  --ink: #1d2a25;
+  --ink-2: #55625c;
+  --ink-3: #8a948f;
+  --line: #e2dccd;
+  --brand: #1c4a3c;
+  --brand-ink: #f6f2e8;
+  --brand-soft: #d9e6df;
+  --accent: #e9a23b;
+  --accent-soft: #fbe9c9;
+  --danger: #b3412e;
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow: 0 1px 2px rgb(29 42 37 / 6%), 0 4px 14px rgb(29 42 37 / 6%);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --nav-w: 232px;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121815;
+    --surface: #1a221e;
+    --surface-2: #222c27;
+    --ink: #e9ece7;
+    --ink-2: #a9b4ae;
+    --ink-3: #75817b;
+    --line: #2c3832;
+    --brand: #8cc4ab;
+    --brand-ink: #10201a;
+    --brand-soft: #23382f;
+    --accent: #f0b252;
+    --accent-soft: #3b2f1b;
+    --danger: #e0806e;
+    --shadow: 0 1px 2px rgb(0 0 0 / 30%);
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+body {
+  overscroll-behavior: none;
+}
+#app {
+  height: 100%;
+}
+a {
+  color: inherit;
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+h1 {
+  font-size: 1.45rem;
+}
+h2 {
+  font-size: 1.1rem;
+}
+h3 {
+  font-size: 0.95rem;
+}
+p {
+  margin: 0;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.8rem;
+  min-height: 36px;
+  transition: background 0.12s, border-color 0.12s;
+}
+button:hover {
+  background: var(--surface-2);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.primary {
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+button.primary:hover {
+  filter: brightness(1.08);
+}
+button.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+button.ghost:hover {
+  background: var(--surface-2);
+}
+button.danger {
+  color: var(--danger);
+}
+button.icon {
+  padding: 0.35rem 0.55rem;
+  min-width: 36px;
+}
+
+input,
+textarea,
+select {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.7rem;
+  outline: none;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+textarea {
+  resize: vertical;
+  min-height: 70px;
+}
+label.field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.muted {
+  color: var(--ink-2);
+}
+.faint {
+  color: var(--ink-3);
+  font-size: 0.85rem;
+}
+.row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.wrap {
+  flex-wrap: wrap;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.stack {
+  display: grid;
+  gap: 0.75rem;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  border: none;
+  min-height: 0;
+  white-space: nowrap;
+}
+.chip.brand {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.chip.accent {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+button.chip:hover {
+  filter: brightness(0.96);
+}
+.page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 6rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.empty {
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: var(--ink-2);
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+.empty .big {
+  font-size: 2rem;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

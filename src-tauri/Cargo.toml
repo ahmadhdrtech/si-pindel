@@ -1,0 +1,42 @@
+[package]
+name = "si-pindel"
+version = "0.1.0"
+description = "Si Pindel (Simpenan Piandel): second brain app dengan metode CODE + PARA"
+authors = ["Si Pindel contributors"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "si_pindel_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-capture = { path = "../plugins/tauri-plugin-capture" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "gzip"] }
+scraper = "0.24"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+url = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["sync"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"
+# Desktop juga percaya sertifikat sistem (berguna di jaringan kantor/proxy).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

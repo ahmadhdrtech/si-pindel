@@ -1,0 +1,9 @@
+[default]
+description = "Izin bawaan plugin capture Si Pindel"
+permissions = [
+  "allow-get-pending-shares",
+  "allow-overlay-status",
+  "allow-request-overlay-permission",
+  "allow-start-bubble",
+  "allow-stop-bubble",
+]

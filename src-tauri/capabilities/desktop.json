@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop",
+  "description": "Izin khusus desktop (global hotkey)",
+  "platforms": ["linux", "macOS", "windows"],
+  "windows": ["main", "quick"],
+  "permissions": ["global-shortcut:allow-is-registered"]
+}
