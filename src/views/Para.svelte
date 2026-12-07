@@ -68,6 +68,12 @@
             <span class="chip">{c.item_count}</span>
           </div>
           {#if c.description}<p class="muted desc">{c.description}</p>{/if}
+          {#if c.kind === "area"}
+            {@const ps = app.containers.filter((p) => p.area_id === c.id && !p.archived)}
+            {#if ps.length}<p class="faint">🎯 {ps.map((p) => p.name).join(", ")}</p>{/if}
+          {:else if c.kind === "project" && c.area_id != null}
+            <p class="faint">🧭 {app.container(c.area_id)?.name}</p>
+          {/if}
           <div class="row wrap">
             {#if kind === "archive"}<span class="chip">{PARA_LABEL[c.kind].slice(0, -1)}</span>{/if}
             {#if c.due_date}<span class="chip accent">⏳ {dueLabel(c.due_date)}</span>{/if}

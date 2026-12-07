@@ -236,11 +236,18 @@ pub async fn save_thumbnail(c: &reqwest::Client, image_url: &str, out: &Path) ->
 }
 
 pub fn encode_thumbnail(bytes: &[u8], out: &Path) -> Result<()> {
-    let img = image::load_from_memory(bytes)?;
+    let mut img = image::load_from_memory(bytes)?;
     let (w, h) = img.dimensions();
+    // Screenshot HP sangat tinggi: ambil bagian atas (maks rasio 1:2), jangan dipencet.
+    let h = if h > w * 2 {
+        img = img.crop_imm(0, 0, w, w * 2);
+        w * 2
+    } else {
+        h
+    };
     let img = if w > THUMB_WIDTH {
         let nh = ((h as f64) * (THUMB_WIDTH as f64) / (w as f64)).round().max(1.0) as u32;
-        img.resize_exact(THUMB_WIDTH, nh.min(THUMB_WIDTH * 2), FilterType::Triangle)
+        img.resize_exact(THUMB_WIDTH, nh, FilterType::Triangle)
     } else {
         img
     };
@@ -248,6 +255,22 @@ pub fn encode_thumbnail(bytes: &[u8], out: &Path) -> Result<()> {
     let mut file = std::io::BufWriter::new(std::fs::File::create(out)?);
     let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 72);
     enc.encode_image(&rgb)?;
+    Ok(())
+}
+
+/// Simpan gambar lampiran: perkecil ke lebar maksimal `max_w`, JPEG kualitas `q`.
+pub fn encode_image_max(bytes: &[u8], out: &Path, max_w: u32, q: u8) -> Result<()> {
+    let img = image::load_from_memory(bytes)?;
+    let (w, h) = img.dimensions();
+    let img = if w > max_w {
+        let nh = ((h as f64) * (max_w as f64) / (w as f64)).round().max(1.0) as u32;
+        img.resize_exact(max_w, nh, FilterType::Triangle)
+    } else {
+        img
+    };
+    let rgb = img.to_rgb8();
+    let mut file = std::io::BufWriter::new(std::fs::File::create(out)?);
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, q).encode_image(&rgb)?;
     Ok(())
 }
 
@@ -318,5 +341,15 @@ mod tests {
         assert_eq!(t.width(), 320);
         assert_eq!(t.height(), 180);
         assert!(std::fs::metadata(&out).unwrap().len() < 40_000);
+
+        // Screenshot tinggi dipotong bagian atasnya, bukan dipencet.
+        let tall = image::RgbImage::from_fn(1080, 2400, |_, y| image::Rgb([(y % 255) as u8, 10, 10]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(tall)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        encode_thumbnail(&png, &out).unwrap();
+        let t = image::open(&out).unwrap();
+        assert_eq!((t.width(), t.height()), (320, 640));
     }
 }

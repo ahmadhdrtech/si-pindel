@@ -23,6 +23,9 @@ impl AppState {
     fn thumbs_dir(&self) -> PathBuf {
         self.data_dir.join("thumbs")
     }
+    fn attachments_dir(&self) -> PathBuf {
+        self.data_dir.join("attachments")
+    }
     fn with_db<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let conn = self.db.lock().map_err(|_| Error::Msg("database terkunci".into()))?;
         f(&conn)
@@ -174,8 +177,12 @@ fn spawn_meta_fetch(app: AppHandle, id: i64) {
                 db::MetaUpdate { status: "failed".into(), ..Default::default() }
             }
         };
+        let saved_thumb = update.thumb.is_some();
         if let Ok(item) = state.with_db(|c| db::apply_meta(c, id, &update)) {
             let _ = app.emit("item-updated", item);
+        }
+        if saved_thumb {
+            enforce_thumb_cache(&state);
         }
     });
 }
@@ -202,8 +209,157 @@ fn list_items(state: S, filter: Option<ItemFilter>) -> Result<Vec<Item>> {
 }
 
 #[tauri::command]
-fn get_item(state: S, id: i64) -> Result<Item> {
-    state.with_db(|c| db::get_item(c, id))
+fn get_item(state: S, id: i64, open: Option<bool>) -> Result<Item> {
+    state.with_db(|c| {
+        if open.unwrap_or(false) {
+            db::touch_thumb(c, id)?;
+        }
+        db::get_item(c, id)
+    })
+}
+
+#[tauri::command]
+fn suggest_containers(state: S, item_id: i64) -> Result<Vec<db::Suggestion>> {
+    state.with_db(|c| db::suggest_containers(c, item_id, 3))
+}
+
+#[tauri::command]
+fn related_items(state: S, item_id: i64) -> Result<Vec<Item>> {
+    state.with_db(|c| db::related_items(c, item_id, 6))
+}
+
+#[tauri::command]
+fn link_item(state: S, item_id: i64, container_id: i64) -> Result<Item> {
+    state.with_db(|c| db::link_item(c, item_id, container_id))
+}
+
+#[tauri::command]
+fn unlink_item(state: S, item_id: i64, container_id: i64) -> Result<Item> {
+    state.with_db(|c| db::unlink_item(c, item_id, container_id))
+}
+
+/// Coba lagi ambil info link yang tertunda/gagal (mis. disimpan saat offline).
+#[tauri::command]
+fn retry_pending_meta(app: AppHandle, state: S) -> Result<usize> {
+    if !state.with_db(|c| Ok(db::get_setting_bool(c, "fetch_meta", true)))? {
+        return Ok(0);
+    }
+    let ids = state.with_db(|c| db::items_needing_meta(c, 20))?;
+    for id in &ids {
+        spawn_meta_fetch(app.clone(), *id);
+    }
+    Ok(ids.len())
+}
+
+// ---------------------------------------------------------------------------
+// Lampiran: screenshot/foto dan voice note
+// ---------------------------------------------------------------------------
+
+/// Body mentah = isi file. Header: `x-item-id`, `x-kind` (image|audio), `x-ext`.
+#[tauri::command]
+async fn attach_file(app: AppHandle, request: tauri::ipc::Request<'_>) -> Result<Item> {
+    let state = app.state::<AppState>();
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let item_id: i64 = header("x-item-id").and_then(|v| v.parse().ok()).ok_or_else(|| Error::Msg("item tidak dikenal".into()))?;
+    let kind = header("x-kind").unwrap_or_default();
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error::Msg("file kosong".into()));
+    };
+    if bytes.is_empty() || bytes.len() > 25_000_000 {
+        return Err(Error::Msg("ukuran file tidak didukung (maks 25 MB)".into()));
+    }
+    let dir = state.attachments_dir();
+    std::fs::create_dir_all(&dir)?;
+    let stamp = db::now();
+    let (file, kind) = match kind.as_str() {
+        "image" => {
+            let name = format!("{item_id}-{stamp}.jpg");
+            let (bytes, out, thumb_out) = (bytes.clone(), dir.join(&name), state.thumbs_dir().join(format!("{item_id}.jpg")));
+            let has_thumb = state.with_db(|c| Ok(db::get_item(c, item_id)?.thumb.is_some()))?;
+            tauri::async_runtime::spawn_blocking(move || -> Result<()> {
+                meta::encode_image_max(&bytes, &out, 1600, 80)?;
+                if !has_thumb {
+                    meta::encode_thumbnail(&bytes, &thumb_out)?;
+                }
+                Ok(())
+            })
+            .await
+            .map_err(|e| Error::Msg(e.to_string()))??;
+            if !has_thumb {
+                state.with_db(|c| db::set_thumb(c, item_id, Some(&format!("{item_id}.jpg"))))?;
+            }
+            (name, "image")
+        }
+        "audio" => {
+            let ext = header("x-ext").filter(|e| matches!(e.as_str(), "webm" | "ogg" | "m4a" | "mp4" | "aac" | "wav")).unwrap_or_else(|| "webm".into());
+            let name = format!("{item_id}-{stamp}.{ext}");
+            std::fs::write(dir.join(&name), bytes)?;
+            (name, "audio")
+        }
+        _ => return Err(Error::Msg("jenis lampiran harus image atau audio".into())),
+    };
+    let old = state.with_db(|c| db::set_attachment(c, item_id, Some(&file), Some(kind)))?;
+    if let Some(old) = old {
+        let _ = std::fs::remove_file(dir.join(old));
+    }
+    let item = state.with_db(|c| db::get_item(c, item_id))?;
+    let _ = app.emit("item-updated", item.clone());
+    Ok(item)
+}
+
+#[tauri::command]
+fn remove_attachment(state: S, item_id: i64) -> Result<Item> {
+    let old = state.with_db(|c| db::set_attachment(c, item_id, None, None))?;
+    if let Some(old) = old {
+        let _ = std::fs::remove_file(state.attachments_dir().join(old));
+    }
+    state.with_db(|c| db::get_item(c, item_id))
+}
+
+/// Batasi total ukuran folder thumbnail (default 200 MB). Kalau lewat batas,
+/// hapus thumbnail yang paling lama tidak dibuka sampai di bawah 90% batas.
+/// Link dan catatannya tetap aman.
+fn enforce_thumb_cache(state: &AppState) -> usize {
+    let limit_mb = state
+        .with_db(|c| Ok(db::get_settings(c)?.get("thumb_cache_mb").and_then(|v| v.as_i64()).unwrap_or(200)))
+        .unwrap_or(200)
+        .clamp(10, 10_000);
+    let limit = (limit_mb as u64) * 1024 * 1024;
+    let dir = state.thumbs_dir();
+    let size_of = |name: &str| std::fs::metadata(dir.join(name)).map(|m| m.len()).unwrap_or(0);
+    let Ok(entries) = std::fs::read_dir(&dir) else { return 0 };
+    let mut total: u64 = entries.filter_map(|e| e.ok()?.metadata().ok()).map(|m| m.len()).sum();
+    if total <= limit {
+        return 0;
+    }
+    let target = limit / 10 * 9;
+    let Ok(oldest) = state.with_db(db::thumbs_oldest_first) else { return 0 };
+    let mut removed = 0;
+    for (id, name) in oldest {
+        if total <= target {
+            break;
+        }
+        let sz = size_of(&name);
+        if std::fs::remove_file(dir.join(&name)).is_ok() {
+            total = total.saturating_sub(sz);
+            removed += 1;
+            let _ = state.with_db(|c| db::set_thumb(c, id, None));
+        }
+    }
+    removed
+}
+
+#[tauri::command]
+fn cache_info(state: S) -> Result<serde_json::Value> {
+    let sum = |d: PathBuf| -> (u64, usize) {
+        std::fs::read_dir(d)
+            .map(|it| it.filter_map(|e| e.ok()?.metadata().ok()).fold((0, 0), |(s, n), m| (s + m.len(), n + 1)))
+            .unwrap_or((0, 0))
+    };
+    let (tb, tn) = sum(state.thumbs_dir());
+    let (ab, an) = sum(state.attachments_dir());
+    let removed = enforce_thumb_cache(&state);
+    Ok(serde_json::json!({ "thumbs_bytes": tb, "thumbs": tn, "attachments_bytes": ab, "attachments": an, "removed": removed }))
 }
 
 #[tauri::command]
@@ -213,6 +369,10 @@ fn update_item(state: S, id: i64, patch: ItemPatch) -> Result<Item> {
 
 #[tauri::command]
 fn delete_item(state: S, id: i64) -> Result<()> {
+    let attachment = state.with_db(|c| Ok(db::get_item(c, id)?.attachment))?;
+    if let Some(a) = attachment {
+        let _ = std::fs::remove_file(state.attachments_dir().join(a));
+    }
     let thumb = state.with_db(|c| db::delete_item(c, id))?;
     if let Some(t) = thumb {
         let _ = std::fs::remove_file(state.thumbs_dir().join(t));
@@ -252,6 +412,9 @@ pub struct ContainerPatch {
     description: Option<String>,
     due_date: Option<String>,
     archived: Option<bool>,
+    /// `null` = lepas dari Area.
+    #[serde(default, deserialize_with = "db::double_option")]
+    area_id: Option<Option<i64>>,
 }
 
 #[tauri::command]
@@ -265,6 +428,7 @@ fn update_container(state: S, id: i64, patch: ContainerPatch) -> Result<Containe
             patch.description.as_deref(),
             patch.due_date.as_deref().map(|d| if d.is_empty() { None } else { Some(d) }),
             patch.archived,
+            patch.area_id,
         )
     })
 }
@@ -376,6 +540,7 @@ fn stats(state: S) -> Result<Stats> {
 struct AppInfo {
     data_dir: String,
     thumbs_dir: String,
+    attachments_dir: String,
     platform: &'static str,
     version: &'static str,
 }
@@ -385,6 +550,7 @@ fn app_info(state: S) -> AppInfo {
     AppInfo {
         data_dir: state.data_dir.to_string_lossy().into(),
         thumbs_dir: state.thumbs_dir().to_string_lossy().into(),
+        attachments_dir: state.attachments_dir().to_string_lossy().into(),
         platform: if cfg!(target_os = "android") {
             "android"
         } else if cfg!(target_os = "ios") {
@@ -418,6 +584,90 @@ fn export_json(app: AppHandle, state: S) -> Result<ExportResult> {
     let path = dir.join(format!("si-pindel-backup-{}.json", db::now()));
     std::fs::write(&path, &json)?;
     Ok(ExportResult { path: path.to_string_lossy().into(), json })
+}
+
+fn slug(s: &str) -> String {
+    let cleaned: String = s
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let t: String = cleaned.chars().take(60).collect();
+    if t.is_empty() { "tanpa-judul".into() } else { t }
+}
+
+fn item_markdown(it: &Item, highlights: &[db::Highlight], containers: &[Container]) -> String {
+    let mut md = String::new();
+    let title = if it.title.is_empty() { it.url.clone().unwrap_or_default() } else { it.title.clone() };
+    md.push_str("---\n");
+    md.push_str(&format!("id: {}\nsumber: {}\n", it.id, it.source));
+    if let Some(u) = &it.url { md.push_str(&format!("url: {u}\n")); }
+    if !it.author.is_empty() { md.push_str(&format!("kreator: {}\n", it.author)); }
+    if !it.tags.is_empty() { md.push_str(&format!("tag: [{}]\n", it.tags.join(", "))); }
+    let links: Vec<String> = it.links.iter().filter_map(|l| containers.iter().find(|c| c.id == *l).map(|c| c.name.clone())).collect();
+    if !links.is_empty() { md.push_str(&format!("ditautkan: [{}]\n", links.join(", "))); }
+    md.push_str(&format!("dibuat: {}\n---\n\n# {}\n\n", it.created_at, title));
+    if !it.description.is_empty() { md.push_str(&format!("> {}\n\n", it.description)); }
+    if !it.summary.is_empty() { md.push_str(&format!("## Ringkasan\n\n{}\n\n", it.summary)); }
+    if !highlights.is_empty() {
+        md.push_str("## Highlight\n\n");
+        for h in highlights {
+            if h.level >= 2 { md.push_str(&format!("- **{}**\n", h.text)); } else { md.push_str(&format!("- {}\n", h.text)); }
+        }
+        md.push('\n');
+    }
+    if !it.note.is_empty() { md.push_str(&format!("## Catatan\n\n{}\n", it.note)); }
+    md
+}
+
+/// Ekspor semua ke folder Markdown berstruktur PARA (cocok buat Obsidian dkk).
+#[tauri::command]
+fn export_markdown(app: AppHandle, state: S) -> Result<String> {
+    let base = app
+        .path()
+        .download_dir()
+        .ok()
+        .filter(|d| cfg!(not(mobile)) && d.exists())
+        .unwrap_or_else(|| state.data_dir.join("exports"));
+    let root = base.join(format!("si-pindel-markdown-{}", db::now()));
+    let (containers, items, outputs) = state.with_db(|c| {
+        Ok((
+            db::list_containers(c, true)?,
+            db::list_items(c, &ItemFilter { scope: Some("all".into()), limit: Some(100_000), ..Default::default() })?,
+            db::list_outputs(c)?,
+        ))
+    })?;
+    let folder_of = |cid: Option<i64>| -> PathBuf {
+        match cid.and_then(|id| containers.iter().find(|c| c.id == id)) {
+            None => root.join("0 Inbox"),
+            Some(c) if c.archived => root.join("4 Archives").join(slug(&c.name)),
+            Some(c) => root
+                .join(match c.kind.as_str() { "project" => "1 Projects", "area" => "2 Areas", _ => "3 Resources" })
+                .join(slug(&c.name)),
+        }
+    };
+    let mut used = std::collections::HashSet::new();
+    for it in &items {
+        let dir = folder_of(it.container_id);
+        std::fs::create_dir_all(&dir)?;
+        let mut name = slug(if it.title.is_empty() { it.url.as_deref().unwrap_or("catatan") } else { &it.title });
+        if !used.insert(dir.join(&name)) {
+            name = format!("{name} ({})", it.id);
+        }
+        let hl = state.with_db(|c| db::list_highlights(c, it.id))?;
+        std::fs::write(dir.join(format!("{name}.md")), item_markdown(it, &hl, &containers))?;
+    }
+    if !outputs.is_empty() {
+        let dir = root.join("5 Express");
+        std::fs::create_dir_all(&dir)?;
+        for o in &outputs {
+            std::fs::write(dir.join(format!("{} ({}).md", slug(&o.title), o.id)), format!("# {}\n\n{}\n", o.title, o.body))?;
+        }
+    }
+    std::fs::create_dir_all(&root)?;
+    Ok(root.to_string_lossy().into())
 }
 
 // ---------------------------------------------------------------------------
@@ -542,6 +792,7 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(data_dir.join("thumbs"))?;
+            std::fs::create_dir_all(data_dir.join("attachments"))?;
             let conn = db::open(&data_dir.join("si-pindel.db")).map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
             app.manage(AppState {
                 db: Mutex::new(conn),
@@ -567,6 +818,15 @@ pub fn run() {
             refetch_meta,
             list_items,
             get_item,
+            suggest_containers,
+            related_items,
+            link_item,
+            unlink_item,
+            retry_pending_meta,
+            attach_file,
+            remove_attachment,
+            cache_info,
+            export_markdown,
             update_item,
             delete_item,
             list_tags,
