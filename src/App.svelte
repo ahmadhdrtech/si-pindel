@@ -1,6 +1,6 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
-  import { api, capturePlugin, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
+  import { api, applySafeArea, capturePlugin, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
   import { app, go } from "./lib/store.svelte";
   import Inbox from "./views/Inbox.svelte";
   import Para from "./views/Para.svelte";
@@ -40,6 +40,8 @@
       const un = await listen("item-updated", () => app.refresh());
       unlisten = un;
       if (app.info.platform === "android") {
+        capturePlugin.safeArea().then(applySafeArea).catch(() => {});
+        capturePlugin.onInsets(applySafeArea).catch(() => {});
         await checkShares();
         capturePlugin.onShare(checkShares).catch(() => {});
         // Gelembung dinyalakan lagi kalau sebelumnya aktif.
@@ -176,6 +178,8 @@
     display: grid;
     grid-template-columns: var(--nav-w) minmax(0, 1fr);
     height: 100%;
+    /* Jangan sampai konten tertutup status bar / notch (Android edge-to-edge, iPhone). */
+    padding-top: var(--safe-t);
   }
   .side {
     display: flex;

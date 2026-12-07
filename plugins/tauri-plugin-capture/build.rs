@@ -4,6 +4,7 @@ const COMMANDS: &[&str] = &[
     "request_overlay_permission",
     "start_bubble",
     "stop_bubble",
+    "safe_area",
 ];
 
 fn main() {

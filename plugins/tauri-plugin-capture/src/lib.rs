@@ -54,6 +54,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::request_overlay_permission,
             commands::start_bubble,
             commands::stop_bubble,
+            commands::safe_area,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]

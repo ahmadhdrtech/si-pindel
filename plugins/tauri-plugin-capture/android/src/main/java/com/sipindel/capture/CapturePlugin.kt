@@ -8,6 +8,8 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.webkit.WebView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
@@ -18,9 +20,55 @@ import app.tauri.plugin.Plugin
 @TauriPlugin
 class CapturePlugin(private val activity: Activity) : Plugin(activity) {
 
+    // Jarak aman (dp) yang tertutup status bar / notch / navigation bar.
+    private var safeTop = 0f
+    private var safeBottom = 0f
+
     override fun load(webView: WebView) {
         super.load(webView)
+        watchInsets(webView)
         notifyIfPending()
+    }
+
+    /**
+     * Android 15+ menggambar app sampai ke belakang status bar (edge-to-edge),
+     * dan WebView tidak selalu mengisi env(safe-area-inset-*). Hitung sendiri
+     * bagian WebView yang tertutup system bar, lalu kirim ke JS (event "insets").
+     */
+    private fun watchInsets(webView: WebView) {
+        val update = update@{
+            val insets = ViewCompat.getRootWindowInsets(webView) ?: return@update
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val loc = IntArray(2)
+            webView.getLocationInWindow(loc)
+            val rootH = webView.rootView.height
+            val topOverlap = (bars.top - loc[1]).coerceAtLeast(0)
+            val bottomOverlap = (loc[1] + webView.height - (rootH - bars.bottom)).coerceAtLeast(0)
+            val d = webView.resources.displayMetrics.density
+            val t = topOverlap / d
+            val b = bottomOverlap / d
+            if (t != safeTop || b != safeBottom) {
+                safeTop = t
+                safeBottom = b
+                trigger("insets", safeAreaJson())
+            }
+        }
+        webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+        webView.post { update() }
+    }
+
+    private fun safeAreaJson(): JSObject {
+        val o = JSObject()
+        o.put("top", safeTop.toDouble())
+        o.put("bottom", safeBottom.toDouble())
+        return o
+    }
+
+    @Command
+    fun safeArea(invoke: Invoke) {
+        invoke.resolve(safeAreaJson())
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -195,7 +195,18 @@ export const capturePlugin = {
   startBubble: () => invoke("plugin:capture|start_bubble"),
   stopBubble: () => invoke("plugin:capture|stop_bubble"),
   onShare: (cb: () => void) => addPluginListener("capture", "share", cb),
+  safeArea: () => invoke<SafeArea>("plugin:capture|safe_area"),
+  onInsets: (cb: (s: SafeArea) => void) => addPluginListener<SafeArea>("capture", "insets", cb),
 };
+
+export type SafeArea = { top: number; bottom: number };
+
+/** Android: jarak yang tertutup status bar / navigation bar (dari plugin native). */
+export function applySafeArea(s: SafeArea) {
+  const root = document.documentElement.style;
+  root.setProperty("--native-safe-t", `${s.top || 0}px`);
+  root.setProperty("--native-safe-b", `${s.bottom || 0}px`);
+}
 
 let thumbsDir = "";
 let attachmentsDir = "";

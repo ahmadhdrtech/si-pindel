@@ -9,6 +9,7 @@ Izin bawaan plugin capture Si Pindel
 - `allow-request-overlay-permission`
 - `allow-start-bubble`
 - `allow-stop-bubble`
+- `allow-safe-area`
 
 ## Permission Table
 
@@ -93,6 +94,32 @@ Enables the request_overlay_permission command without any pre-configured scope.
 <td>
 
 Denies the request_overlay_permission command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`capture:allow-safe-area`
+
+</td>
+<td>
+
+Enables the safe_area command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`capture:deny-safe-area`
+
+</td>
+<td>
+
+Denies the safe_area command without any pre-configured scope.
 
 </td>
 </tr>

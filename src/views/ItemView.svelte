@@ -8,6 +8,7 @@
   import SuggestChips from "../components/SuggestChips.svelte";
   import Attachment from "../components/Attachment.svelte";
   import ItemCard from "../components/ItemCard.svelte";
+  import { onLeave } from "../lib/draft";
 
   let { id }: { id: number } = $props();
 
@@ -71,6 +72,14 @@
     if (summary !== item.summary) p.summary = summary;
     if (Object.keys(p).length) patch(p);
   };
+
+  // Android: pindah aplikasi tidak selalu memicu blur, jadi simpan saat app ke background.
+  $effect(() =>
+    onLeave(() => {
+      saveText();
+      saveTags();
+    }),
+  );
 
   function saveTags() {
     const tags = tagText

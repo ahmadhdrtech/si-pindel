@@ -17,7 +17,9 @@
   --shadow: 0 1px 2px rgb(29 42 37 / 6%), 0 4px 14px rgb(29 42 37 / 6%);
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --nav-w: 232px;
-  --safe-b: env(safe-area-inset-bottom, 0px);
+  /* iOS mengisi env(); Android diisi plugin native lewat --native-safe-*. */
+  --safe-t: max(env(safe-area-inset-top, 0px), var(--native-safe-t, 0px));
+  --safe-b: max(env(safe-area-inset-bottom, 0px), var(--native-safe-b, 0px));
   color-scheme: light;
   font-family: var(--font);
   font-size: 15px;

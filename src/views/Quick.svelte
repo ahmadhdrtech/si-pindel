@@ -59,6 +59,7 @@
   </div>
   {#key key}
     <CaptureBar
+      draftKey="quick"
       bind:this={bar}
       autofocus
       oncaptured={(item) => {

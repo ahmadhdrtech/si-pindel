@@ -331,6 +331,18 @@
           "markdownDescription": "Denies the request_overlay_permission command without any pre-configured scope."
         },
         {
+          "description": "Enables the safe_area command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-safe-area",
+          "markdownDescription": "Enables the safe_area command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the safe_area command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-safe-area",
+          "markdownDescription": "Denies the safe_area command without any pre-configured scope."
+        },
+        {
           "description": "Enables the start_bubble command without any pre-configured scope.",
           "type": "string",
           "const": "allow-start-bubble",
@@ -355,10 +367,10 @@
           "markdownDescription": "Denies the stop_bubble command without any pre-configured scope."
         },
         {
-          "description": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`",
+          "description": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`\n- `allow-safe-area`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`"
+          "markdownDescription": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`\n- `allow-safe-area`"
         }
       ]
     }
