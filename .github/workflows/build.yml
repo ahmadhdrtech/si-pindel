@@ -48,10 +48,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-22.04
-          - os: windows-latest
-          - os: macos-latest
+        # macOS hanya dibangun untuk rilis resmi (tag v*): runner macOS GitHub
+        # sering antre lama dan bikin rilis per-commit tertahan.
+        os: ${{ fromJSON(github.ref_type == 'tag' && '["ubuntu-22.04","windows-latest","macos-latest"]' || '["ubuntu-22.04","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       # Repo ini memakai object format SHA-256; actions/checkout belum mendukungnya.
@@ -174,7 +173,8 @@ jobs:
   # Rilis otomatis yang lama dibersihkan: disimpan 10 terakhir per branch.
   release:
     needs: [desktop, android]
-    if: github.event_name != 'pull_request'
+    # Tetap rilis walau salah satu build desktop gagal, asal APK Android jadi.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.android.result == 'success' }}
     runs-on: ubuntu-22.04
     permissions:
       contents: write
