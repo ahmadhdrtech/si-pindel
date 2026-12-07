@@ -9,7 +9,10 @@
   const c = $derived(app.container(id));
   let items = $state<Item[]>([]);
   let editing = $state(false);
-  let form = $state({ name: "", description: "", due_date: "", kind: "project" as ParaKind });
+  let form = $state({ name: "", description: "", due_date: "", kind: "project" as ParaKind, area_id: "" });
+  const area = $derived(c?.area_id != null ? app.container(c.area_id) : undefined);
+  const areaProjects = $derived(c?.kind === "area" ? app.containers.filter((p) => p.area_id === id) : []);
+  const areas = $derived(app.containers.filter((x) => x.kind === "area" && !x.archived && x.id !== id));
 
   $effect(() => {
     app.version;
@@ -18,14 +21,15 @@
 
   function startEdit() {
     if (!c) return;
-    form = { name: c.name, description: c.description, due_date: c.due_date ?? "", kind: c.kind };
+    form = { name: c.name, description: c.description, due_date: c.due_date ?? "", kind: c.kind, area_id: c.area_id == null ? "" : String(c.area_id) };
     editing = true;
   }
 
   async function saveEdit(e: Event) {
     e.preventDefault();
     try {
-      await api.updateContainer(id, form);
+      const { area_id, ...rest } = form;
+      await api.updateContainer(id, { ...rest, area_id: form.kind === "project" && area_id ? Number(area_id) : null });
       editing = false;
       await app.refresh();
     } catch (err) {
@@ -68,6 +72,12 @@
       <label class="field">Deskripsi / tujuan <textarea bind:value={form.description}></textarea></label>
       {#if form.kind === "project"}
         <label class="field">Tenggat <input type="date" bind:value={form.due_date} /></label>
+        <label class="field">Bagian dari Area
+          <select bind:value={form.area_id}>
+            <option value="">(tidak ada)</option>
+            {#each areas as a (a.id)}<option value={String(a.id)}>{a.name}</option>{/each}
+          </select>
+        </label>
       {/if}
       <div class="row">
         <button class="primary">Simpan</button>
@@ -82,7 +92,11 @@
         </button>
         <h1>{c.name}</h1>
         {#if c.description}<p class="muted">{c.description}</p>{/if}
-        {#if c.due_date}<span class="chip accent">⏳ Tenggat {c.due_date}</span>{/if}
+        <div class="row wrap">
+          {#if c.due_date}<span class="chip accent">⏳ Tenggat {c.due_date}</span>{/if}
+          {#if area}<a class="chip brand" href="#/c/{area.id}">🧭 {area.name}</a>{/if}
+          {#each areaProjects as p (p.id)}<a class="chip brand" href="#/c/{p.id}">🎯 {p.name}{p.archived ? " (arsip)" : ""}</a>{/each}
+        </div>
       </div>
       <div class="row wrap">
         <button onclick={() => go(`express/new?items=${items.map((i) => i.id).join(",")}`)} disabled={!items.length}>
@@ -94,7 +108,7 @@
       </div>
     </div>
     {#if !c.archived}<CaptureBar containerId={id} />{/if}
-    <ItemList {items} empty="Kosong. Pindahkan item dari Inbox ke sini, atau capture langsung di atas." />
+    <ItemList {items} context={id} empty="Kosong. Pindahkan item dari Inbox ke sini, atau capture langsung di atas." />
   {/if}
 </div>
 

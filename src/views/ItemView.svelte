@@ -5,6 +5,9 @@
   import { app, go } from "../lib/store.svelte";
   import OrganizeSelect from "../components/OrganizeSelect.svelte";
   import SourceIcon from "../components/SourceIcon.svelte";
+  import SuggestChips from "../components/SuggestChips.svelte";
+  import Attachment from "../components/Attachment.svelte";
+  import ItemCard from "../components/ItemCard.svelte";
 
   let { id }: { id: number } = $props();
 
@@ -16,6 +19,7 @@
   let note = $state("");
   let summary = $state("");
   let notFound = $state(false);
+  let related = $state<Item[]>([]);
 
   function load(it: Item) {
     item = it;
@@ -29,10 +33,11 @@
     const target = id;
     notFound = false;
     api
-      .getItem(target)
+      .getItem(target, true)
       .then(load)
       .catch(() => (notFound = true));
     api.listHighlights(target).then((h) => (highlights = h));
+    api.related(target).then((r) => (related = r)).catch(() => (related = []));
   });
 
   // Metadata selesai dimuat di belakang layar -> segarkan bagian yang belum diedit.
@@ -117,6 +122,19 @@
     app.notify("Disalin sebagai Markdown");
   }
 
+  async function addLink(cid: number | null) {
+    if (!item || cid == null) return;
+    load(await api.linkItem(item.id, cid));
+    app.notify(`Ditautkan ke ${app.container(cid)?.name}`);
+    app.refresh();
+  }
+
+  async function removeLink(cid: number) {
+    if (!item) return;
+    load(await api.unlinkItem(item.id, cid));
+    app.refresh();
+  }
+
   const thumb = $derived(item ? thumbUrl(item) : null);
   const container = $derived(item ? app.container(item.container_id) : undefined);
 </script>
@@ -162,6 +180,19 @@
       <div class="row wrap">
         <OrganizeSelect value={item.container_id} onchange={(cid) => patch({ container_id: cid }, cid ? "Dipindahkan" : "Kembali ke Inbox")} />
       </div>
+      <SuggestChips {item} onmoved={load} />
+      <div class="row wrap links">
+        <span class="faint">Tautkan juga ke:</span>
+        {#each item.links as l (l)}
+          {@const lc = app.container(l)}
+          {#if lc}
+            <span class="chip brand">🔗 <a href="#/c/{lc.id}">{lc.name}</a> <button class="x" title="Lepas tautan" onclick={() => removeLink(l)}>✕</button></span>
+          {/if}
+        {/each}
+        {#key item.links.length}
+          <OrganizeSelect compact value={null} allowInbox={false} onchange={addLink} />
+        {/key}
+      </div>
       <label class="field">Tag
         <input bind:value={tagText} onblur={saveTags} placeholder="#ide #resep #kerja" />
       </label>
@@ -198,6 +229,18 @@
       </label>
     </section>
 
+    <Attachment {item} onchange={load} />
+
+    {#if related.length}
+      <section class="stack">
+        <h2>Catatan terkait</h2>
+        <p class="faint">Tag, kreator, atau domain yang sama.</p>
+        {#each related as r (r.id)}
+          <ItemCard item={r} showOrganize={false} />
+        {/each}
+      </section>
+    {/if}
+
     <section class="row wrap">
       <button class="primary" onclick={() => go(`express/new?items=${item!.id}`)}>✍️ Pakai di Express</button>
       <button onclick={() => patch({ archived: !item!.archived }, item!.archived ? "Dikeluarkan dari arsip" : "Diarsipkan")}>
@@ -210,6 +253,18 @@
 </div>
 
 <style>
+  .links {
+    gap: 0.35rem;
+  }
+  .links a {
+    text-decoration: none;
+  }
+  .x {
+    all: unset;
+    cursor: pointer;
+    padding: 0 0.15rem;
+    opacity: 0.7;
+  }
   .back {
     padding-left: 0;
     color: var(--ink-2);

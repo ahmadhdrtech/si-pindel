@@ -1,9 +1,10 @@
 <script lang="ts">
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, thumbUrl, timeAgo, SOURCE_LABEL, errText, type Item } from "../lib/api";
+  import { api, thumbUrl, timeAgo, isStale, SOURCE_LABEL, errText, type Item } from "../lib/api";
   import { app, go } from "../lib/store.svelte";
   import OrganizeSelect from "./OrganizeSelect.svelte";
   import SourceIcon from "./SourceIcon.svelte";
+  import SuggestChips from "./SuggestChips.svelte";
 
   let {
     item,
@@ -12,6 +13,7 @@
     selectable = false,
     selected = false,
     onselect,
+    context = null,
   }: {
     item: Item;
     showOrganize?: boolean;
@@ -19,7 +21,12 @@
     selectable?: boolean;
     selected?: boolean;
     onselect?: (item: Item) => void;
+    /** Container yang sedang dibuka; dipakai untuk menandai item yang hanya ditautkan. */
+    context?: number | null;
   } = $props();
+
+  const linkedHere = $derived(context != null && item.container_id !== context && item.links.includes(context));
+  const stale = $derived(isStale(item));
 
   const thumb = $derived(thumbUrl(item));
   const container = $derived(app.container(item.container_id));
@@ -60,6 +67,8 @@
         <span>{timeAgo(item.created_at)}</span>
         {#if item.meta_status === "pending"}<span class="chip">memuat…</span>{/if}
         {#if item.pinned}<span title="Disematkan">📌</span>{/if}
+        {#if item.attachment_kind === "audio"}<span title="Voice note">🎙</span>{/if}
+        {#if stale}<span class="chip accent" title="Lebih dari 14 hari di Inbox">⏰ lama</span>{/if}
       </div>
       <h3 class="title">{title}</h3>
       {#if item.note && item.note.trim() !== item.title.trim()}
@@ -78,8 +87,14 @@
   </button>
   {#if showOrganize && !selectable}
     <footer class="row">
-      {#if container}<span class="chip brand where">{container.name}</span>{/if}
-      <span class="grow"></span>
+      {#if linkedHere}
+        <span class="chip where" title="Rumahnya di {container?.name ?? 'Inbox'}">🔗 ditautkan · {container?.name ?? "Inbox"}</span>
+      {:else if container}<span class="chip brand where">{container.name}</span>{/if}
+      {#if item.container_id == null}
+        <div class="grow sg"><SuggestChips {item} onmoved={(u) => onchanged?.(u)} /></div>
+      {:else}
+        <span class="grow"></span>
+      {/if}
       {#if item.url}
         <button class="ghost icon" title="Buka link" onclick={() => item.url && openUrl(item.url)}>↗</button>
       {/if}
@@ -168,6 +183,12 @@
   footer {
     border-top: 1px solid var(--line);
     padding: 0.4rem 0.6rem;
+  }
+  .sg {
+    overflow: hidden;
+  }
+  footer {
+    flex-wrap: wrap;
   }
   .where {
     max-width: 45%;

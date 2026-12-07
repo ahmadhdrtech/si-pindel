@@ -6,12 +6,12 @@ Semua data tersimpan **lokal** di perangkat (SQLite). Tanpa akun, tanpa server, 
 
 ![Cari](docs/screenshot-search.png)
 
-## Fitur MVP (v0.1)
+## Fitur (v0.2)
 
 | Tahap | Yang bisa dilakukan |
 | --- | --- |
-| **Capture** | Tempel link atau tulis catatan/ide. Android: **Bagikan → Si Pindel** dari YouTube, Instagram, TikTok, Telegram, WhatsApp, browser. Gelembung mengambang (opsional). Desktop: **Ctrl+Shift+Space** dari mana saja (isi clipboard berupa link otomatis terisi). |
-| **Organize** | Semua masuk **Inbox** dulu, lalu pindahkan ke Project / Area / Resource. Project bisa punya tenggat, selesai → **Arsipkan**. **Aturan otomatis** (tanpa AI): domain, kata kunci, atau sumber → langsung ke tempatnya dan/atau diberi tag. Tag `#bebas`. |
+| **Capture** | Tempel link atau tulis catatan/ide. Lampirkan **screenshot/foto** (untuk post yang tidak bisa diambil lewat link) atau **voice note** (tanpa transkrip). Android: **Bagikan → Si Pindel** dari YouTube, Instagram, TikTok, Telegram, WhatsApp, browser. Gelembung mengambang (opsional). Desktop: **Ctrl+Shift+Space** dari mana saja (isi clipboard berupa link otomatis terisi). |
+| **Organize** | Semua masuk **Inbox** dulu, lalu pindahkan ke Project / Area / Resource. Project bisa punya tenggat, selesai → **Arsipkan**. **Aturan otomatis** (tanpa AI): domain, kata kunci, atau sumber → langsung ke tempatnya dan/atau diberi tag. Tag `#bebas`. **Saran folder** (tanpa AI) dari aturan, kata kunci nama/deskripsi folder, situs dan kreator yang sama, tag, dan aktivitas terakhir, lengkap dengan alasannya. **Review satu per satu**: item Inbox terlama dulu, dengan pertanyaan “buat proyek mana ini berguna?” dan pengingat mingguan; item >14 hari ditandai ⏰. Satu catatan bisa **ditautkan** ke beberapa project tanpa dipindah. Project bisa jadi **bagian dari Area**. |
 | **Distill** | Progressive summarization: lapis 1 highlight, lapis 2 tandai inti (★), lapis 3 ringkasan versi sendiri. |
 | **Express** | Editor tulisan yang menarik highlight/ringkasan dari item sumber, lalu salin sebagai Markdown. |
 | **Cari** | Full-text search (SQLite FTS5) ke judul, deskripsi, catatan, highlight, ringkasan, tag, dan URL. Filter sumber dan tag. `Ctrl+K`. |
@@ -21,7 +21,9 @@ Detail lain:
 - Info link (judul, deskripsi, thumbnail) diambil otomatis dari oEmbed (YouTube, TikTok) atau Open Graph. Bisa dimatikan di Pengaturan.
 - Thumbnail dikecilkan ke lebar 320px JPEG (±10–25 KB). Bisa dimatikan.
 - Parameter pelacak (`utm_*`, `si`, `igsh`, `fbclid`, dll.) dibuang supaya link yang sama tidak tersimpan dua kali; capture ulang link yang sama menambahkan catatan ke item lama.
-- Ekspor backup JSON.
+- Ekspor backup JSON, atau **ekspor Markdown** berstruktur folder PARA (cocok untuk Obsidian).
+- Batas cache thumbnail (default 200 MB): kalau lewat, thumbnail yang paling lama tidak dibuka dihapus duluan; link dan catatan tetap aman.
+- Catatan terkait di halaman item (situs/kreator/tag yang sama).
 - Mode gelap mengikuti sistem.
 
 | Desktop: tangkap cepat | Android (tampilan sempit) | Express |
@@ -45,31 +47,31 @@ Detail lain:
 
 ## Menjalankan dari source
 
-Prasyarat: [prasyarat Tauri 2](https://v2.tauri.app/start/prerequisites/) (Rust, Node 20+, pnpm; untuk Android: Android Studio/SDK, NDK, JDK 17).
+Prasyarat: [prasyarat Tauri 2](https://v2.tauri.app/start/prerequisites/) (Rust, [Bun](https://bun.sh); untuk Android: Android Studio/SDK, NDK, JDK 17).
 
 ```bash
-pnpm install
-pnpm tauri dev               # desktop
-pnpm tauri build             # installer desktop
+bun install
+bun run tauri dev               # desktop
+bun run tauri build             # installer desktop
 
 # Android
-pnpm tauri android init      # sekali saja, membuat src-tauri/gen/android
-pnpm tauri android dev       # ke HP/emulator yang terhubung
-pnpm tauri android build --apk
+bun run tauri android init      # sekali saja, membuat src-tauri/gen/android
+bun run tauri android dev       # ke HP/emulator yang terhubung
+bun run tauri android build --apk
 ```
 
 Tes:
 
 ```bash
 cd src-tauri && cargo test   # database, pencarian, aturan, parser link, thumbnail
-pnpm check                   # type-check Svelte/TypeScript
+bun run check                 # type-check Svelte/TypeScript
 ```
 
 ## Build otomatis (GitHub Actions)
 
 Workflow `.github/workflows/build.yml` menjalankan tes, lalu membangun:
 
-- APK Android (arm64) — diunduh dari tab **Actions → run terbaru → Artifacts**
+- APK Android (arm64) — diunduh dari halaman **[Releases](../../releases)** (bisa dari HP). Push ke `main` atau jalan manual memperbarui pre-release `dev-<branch>`; push tag `v*` (mis. `v0.2.0`) membuat rilis resmi.
 - Installer Linux (`.deb`, `.AppImage`), Windows (`.msi`, `.exe`), macOS (`.dmg`)
 
 APK dari CI ditandatangani dengan kunci sementara kalau secret `ANDROID_KEYSTORE_BASE64` belum diisi. Itu cukup untuk dicoba, tapi untuk update tanpa uninstall, isi secret berikut sekali:
@@ -79,7 +81,7 @@ APK dari CI ditandatangani dengan kunci sementara kalau secret `ANDROID_KEYSTORE
 
 ```
 src/                    UI Svelte (views/, components/, lib/)
-src-tauri/src/db.rs     skema SQLite + PARA + FTS5 + aturan otomatis
+src-tauri/src/db.rs     skema SQLite (migrasi v2) + PARA + FTS5 + aturan + saran folder
 src-tauri/src/meta.rs   deteksi sumber, oEmbed/Open Graph, thumbnail
 src-tauri/src/lib.rs    perintah Tauri, hotkey global, tray, jendela tangkap cepat
 plugins/tauri-plugin-capture/android   ShareActivity, BubbleService (Kotlin)

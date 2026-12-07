@@ -54,7 +54,7 @@
     onchange={handle}
     aria-label="Pindahkan ke PARA"
   >
-    {#if allowInbox}<option value="">📥 Inbox (belum diatur)</option>{/if}
+    {#if allowInbox}<option value="">📥 Inbox (belum diatur)</option>{:else}<option value="" disabled>Pilih folder…</option>{/if}
     {#each kinds as k}
       <optgroup label={PARA_LABEL[k]}>
         {#each app.activeContainers.filter((c) => c.kind === k) as c (c.id)}

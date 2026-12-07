@@ -3,6 +3,7 @@
   import { readText } from "@tauri-apps/plugin-clipboard-manager";
   import { api, errText, type Item } from "../lib/api";
   import { app } from "../lib/store.svelte";
+  import VoiceRecorder from "./VoiceRecorder.svelte";
 
   let {
     containerId = null,
@@ -70,6 +71,41 @@
     }
   }
 
+  let fileInput: HTMLInputElement | undefined = $state();
+  const stamp = () => new Date().toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  /** Simpan item baru beserta lampirannya (screenshot/foto atau voice note). */
+  async function captureWith(kind: "image" | "audio", data: ArrayBuffer, ext = "") {
+    busy = true;
+    try {
+      const base = text.trim() || note.trim() || (kind === "image" ? `Screenshot ${stamp()}` : `Voice note ${stamp()}`);
+      const res = await api.capture({
+        text: base,
+        note: text.trim() ? note.trim() : "",
+        kind: kind === "audio" ? "idea" : undefined,
+        container_id: containerId,
+      });
+      const item = await api.attachFile(res.item.id, kind, data, ext);
+      text = "";
+      note = "";
+      showNote = false;
+      app.notify(kind === "image" ? "Screenshot tersimpan ✓" : "Voice note tersimpan ✓");
+      await app.refresh();
+      oncaptured?.(item, res.duplicate);
+    } catch (err) {
+      app.notify(errText(err));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function pickImage(e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    const f = el.files?.[0];
+    el.value = "";
+    if (f) await captureWith("image", await f.arrayBuffer());
+  }
+
   function keydown(e: KeyboardEvent) {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey || (!e.shiftKey && !text.includes("\n") && hasUrl))) {
       save(e);
@@ -96,6 +132,13 @@
       <button type="button" class="ghost" onclick={() => (showNote = !showNote)}>✎ Catatan</button>
     {:else}
       <button type="button" class="ghost" class:on={idea} onclick={() => (idea = !idea)} aria-pressed={idea}>💡 Ide</button>
+    {/if}
+    {#if app.setting("enable_image", false)}
+      <input bind:this={fileInput} type="file" accept="image/*" class="sr" onchange={pickImage} />
+      <button type="button" class="ghost" disabled={busy} onclick={() => fileInput?.click()} title="Simpan screenshot/foto">📷</button>
+    {/if}
+    {#if app.setting("enable_voice", false)}
+      <VoiceRecorder onrecorded={(d, ext) => captureWith("audio", d, ext)} />
     {/if}
     <span class="grow"></span>
     <span class="faint hint">Ctrl+Enter</span>

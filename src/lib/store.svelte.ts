@@ -9,6 +9,7 @@ export type Route =
   | { name: "express" }
   | { name: "output"; id: number | null; from: number[] }
   | { name: "settings" }
+  | { name: "review" }
   | { name: "quick" };
 
 export function parseHash(hash: string): Route {
@@ -34,6 +35,8 @@ export function parseHash(hash: string): Route {
         : { name: "express" };
     case "settings":
       return { name: "settings" };
+    case "review":
+      return { name: "review" };
     case "quick":
       return { name: "quick" };
     default:
@@ -50,6 +53,7 @@ class AppStore {
   containers = $state<Container[]>([]);
   stats = $state<Stats | null>(null);
   info = $state<AppInfo | null>(null);
+  settings = $state<Record<string, unknown>>({});
   toast = $state<string | null>(null);
   /** Naik setiap kali data berubah supaya view memuat ulang. */
   version = $state(0);
@@ -68,10 +72,31 @@ class AppStore {
   }
 
   async refresh() {
-    const [containers, stats] = await Promise.all([api.listContainers(true), api.stats()]);
+    const [containers, stats, settings] = await Promise.all([api.listContainers(true), api.stats(), api.getSettings()]);
     this.containers = containers;
     this.stats = stats;
+    this.settings = settings;
     this.version++;
+  }
+
+  setting<T>(key: string, fallback: T): T {
+    const v = this.settings[key];
+    return v === undefined || v === null ? fallback : (v as T);
+  }
+
+  async saveSetting(key: string, value: unknown) {
+    await api.setSetting(key, value);
+    this.settings = { ...this.settings, [key]: value };
+  }
+
+  /** Hari ini jadwal review Inbox dan belum direview hari ini? */
+  get reviewDue(): boolean {
+    const day = this.setting<number>("review_day", 0);
+    if (day < 0 || !this.stats?.inbox) return false;
+    const today = new Date();
+    if (today.getDay() !== day) return false;
+    const last = this.setting<number>("last_review_at", 0);
+    return new Date(last).toDateString() !== today.toDateString();
   }
 
   notify(msg: string) {

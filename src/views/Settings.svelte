@@ -1,12 +1,13 @@
 <script lang="ts">
   import { writeText } from "@tauri-apps/plugin-clipboard-manager";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, capturePlugin, errText, PARA_LABEL, SOURCE_LABEL, type Rule } from "../lib/api";
+  import { api, capturePlugin, errText, formatBytes, PARA_LABEL, REVIEW_DAYS, SOURCE_LABEL, type Rule } from "../lib/api";
   import { app } from "../lib/store.svelte";
 
   let settings = $state<Record<string, unknown>>({});
   let rules = $state<Rule[]>([]);
   let hotkey = $state<string | null>(null);
+  let cache = $state<Awaited<ReturnType<typeof api.cacheInfo>> | null>(null);
   let overlay = $state<{ supported: boolean; granted: boolean; running: boolean; powerSave?: boolean } | null>(null);
 
   let rField = $state<"domain" | "keyword" | "source">("domain");
@@ -19,6 +20,27 @@
     rules = await api.listRules();
     hotkey = await api.hotkeyLabel();
     overlay = await capturePlugin.overlayStatus().catch(() => null);
+    cache = await api.cacheInfo().catch(() => null);
+  }
+
+  async function toggleApp(k: string) {
+    await app.saveSetting(k, !app.setting(k, false));
+  }
+
+  async function setCacheLimit(e: Event) {
+    const v = Math.max(10, Math.min(10000, Number((e.currentTarget as HTMLInputElement).value) || 200));
+    await app.saveSetting("thumb_cache_mb", v);
+    cache = await api.cacheInfo();
+    if (cache.removed) app.notify(`${cache.removed} thumbnail lama dihapus`);
+  }
+
+  async function exportMd() {
+    try {
+      const path = await api.exportMarkdown();
+      app.notify(`Markdown diekspor: ${path}`);
+    } catch (err) {
+      app.notify(errText(err));
+    }
   }
   $effect(() => {
     load();
@@ -94,6 +116,10 @@
       <span><b>Ambil judul & deskripsi link otomatis</b><br /><span class="faint">Dari Open Graph / oEmbed. Matikan kalau mau 100% offline.</span></span></label>
     <label class="tog"><input type="checkbox" checked={bool("fetch_thumbnail")} onchange={() => toggle("fetch_thumbnail")} />
       <span><b>Simpan thumbnail kecil</b><br /><span class="faint">320px, ±15 KB per item.</span></span></label>
+    <label class="tog"><input type="checkbox" checked={app.setting("enable_image", false)} onchange={() => toggleApp("enable_image")} />
+      <span><b>Lampiran screenshot / foto</b><br /><span class="faint">Buat konten yang tidak bisa diambil lewat link (mis. post IG). Jadi thumbnail juga.</span></span></label>
+    <label class="tog"><input type="checkbox" checked={app.setting("enable_voice", false)} onchange={() => toggleApp("enable_voice")} />
+      <span><b>Voice note</b><br /><span class="faint">Rekam ide pakai suara. Disimpan sebagai audio, tanpa transkrip.</span></span></label>
     {#if hotkey}
       <p class="muted">Tangkap cepat dari mana saja: <kbd>{hotkey}</kbd>. Menutup jendela utama tidak mematikan app (lihat ikon tray).</p>
     {/if}
@@ -115,6 +141,18 @@
       <p class="faint">Cara lain yang paling hemat: tombol Bagikan → Si Pindel di YouTube, IG, TikTok, Telegram, WhatsApp, atau browser.</p>
     </section>
   {/if}
+
+  <section class="card block">
+    <h2>Review Inbox</h2>
+    <p class="muted">Pengingat muncul di Inbox pada hari yang dipilih, kalau masih ada item yang belum diatur.</p>
+    <label class="field">Hari review
+      <select value={String(app.setting("review_day", 0))} onchange={(e) => app.saveSetting("review_day", Number(e.currentTarget.value))}>
+        <option value="-1">Tidak usah diingatkan</option>
+        {#each REVIEW_DAYS as d, i}<option value={String(i)}>{d}</option>{/each}
+      </select>
+    </label>
+    <p class="faint">Item yang lebih dari 14 hari di Inbox diberi tanda ⏰.</p>
+  </section>
 
   <section class="card block">
     <h2>Aturan otomatis</h2>
@@ -170,7 +208,17 @@
     {/if}
     <div class="row wrap">
       <button onclick={exportData}>Ekspor backup (JSON)</button>
+      <button onclick={exportMd}>Ekspor Markdown (folder PARA)</button>
     </div>
+    <label class="field">Batas cache thumbnail (MB)
+      <input type="number" min="10" max="10000" value={app.setting("thumb_cache_mb", 200)} onchange={setCacheLimit} style="max-width:140px" />
+    </label>
+    {#if cache}
+      <p class="faint">
+        Thumbnail: {cache.thumbs} file, {formatBytes(cache.thumbs_bytes)} · Lampiran: {cache.attachments} file, {formatBytes(cache.attachments_bytes)}.
+        Kalau lewat batas, thumbnail yang paling lama tidak dibuka dihapus duluan; link dan catatannya tetap aman.
+      </p>
+    {/if}
     {#if app.info}<p class="faint path">Lokasi: {app.info.data_dir}</p>{/if}
   </section>
 

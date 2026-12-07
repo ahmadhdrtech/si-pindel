@@ -19,6 +19,9 @@ export interface Item {
   archived: boolean;
   pinned: boolean;
   meta_status: "none" | "pending" | "ok" | "failed";
+  attachment: string | null;
+  attachment_kind: "image" | "audio" | null;
+  links: number[];
   tags: string[];
   highlight_count: number;
   created_at: number;
@@ -32,6 +35,7 @@ export interface Container {
   description: string;
   due_date: string | null;
   archived: boolean;
+  area_id: number | null;
   item_count: number;
   created_at: number;
   updated_at: number;
@@ -64,8 +68,17 @@ export interface Rule {
   tag: string | null;
 }
 
+export interface Suggestion {
+  container_id: number;
+  name: string;
+  kind: ParaKind;
+  score: number;
+  reasons: string[];
+}
+
 export interface Stats {
   inbox: number;
+  stale: number;
   total: number;
   projects: number;
   areas: number;
@@ -77,12 +90,13 @@ export interface Stats {
 export interface AppInfo {
   data_dir: string;
   thumbs_dir: string;
+  attachments_dir: string;
   platform: "desktop" | "android" | "ios";
   version: string;
 }
 
 export interface ItemFilter {
-  scope?: "inbox" | "all" | "container" | "archived" | "pinned";
+  scope?: "inbox" | "all" | "container" | "archived" | "pinned" | "stale";
   container_id?: number;
   source?: string;
   tag?: string;
@@ -107,7 +121,22 @@ export const api = {
     invoke<{ item: Item; duplicate: boolean }>("capture", { input }),
   refetchMeta: (id: number) => invoke<Item>("refetch_meta", { id }),
   listItems: (filter: ItemFilter = {}) => invoke<Item[]>("list_items", { filter }),
-  getItem: (id: number) => invoke<Item>("get_item", { id }),
+  getItem: (id: number, open = false) => invoke<Item>("get_item", { id, open }),
+  suggest: (itemId: number) => invoke<Suggestion[]>("suggest_containers", { itemId }),
+  related: (itemId: number) => invoke<Item[]>("related_items", { itemId }),
+  linkItem: (itemId: number, containerId: number) => invoke<Item>("link_item", { itemId, containerId }),
+  unlinkItem: (itemId: number, containerId: number) => invoke<Item>("unlink_item", { itemId, containerId }),
+  retryPendingMeta: () => invoke<number>("retry_pending_meta"),
+  attachFile: (itemId: number, kind: "image" | "audio", data: ArrayBuffer, ext = "") =>
+    invoke<Item>("attach_file", new Uint8Array(data), {
+      headers: { "x-item-id": String(itemId), "x-kind": kind, "x-ext": ext },
+    }),
+  removeAttachment: (itemId: number) => invoke<Item>("remove_attachment", { itemId }),
+  cacheInfo: () =>
+    invoke<{ thumbs_bytes: number; thumbs: number; attachments_bytes: number; attachments: number; removed: number }>(
+      "cache_info",
+    ),
+  exportMarkdown: () => invoke<string>("export_markdown"),
   updateItem: (id: number, patch: ItemPatch) => invoke<Item>("update_item", { id, patch }),
   deleteItem: (id: number) => invoke<void>("delete_item", { id }),
   listTags: () => invoke<[string, number][]>("list_tags"),
@@ -117,7 +146,7 @@ export const api = {
     invoke<Container>("create_container", { kind, name, description, dueDate }),
   updateContainer: (
     id: number,
-    patch: Partial<{ kind: ParaKind; name: string; description: string; due_date: string; archived: boolean }>,
+    patch: Partial<{ kind: ParaKind; name: string; description: string; due_date: string; archived: boolean; area_id: number | null }>,
   ) => invoke<Container>("update_container", { id, patch }),
   deleteContainer: (id: number) => invoke<void>("delete_container", { id }),
 
@@ -169,8 +198,15 @@ export const capturePlugin = {
 };
 
 let thumbsDir = "";
-export function setThumbsDir(dir: string) {
-  thumbsDir = dir.replace(/[\\/]+$/, "");
+let attachmentsDir = "";
+export function setDirs(info: AppInfo) {
+  thumbsDir = info.thumbs_dir.replace(/[\\/]+$/, "");
+  attachmentsDir = info.attachments_dir.replace(/[\\/]+$/, "");
+}
+export function attachmentUrl(item: Item): string | null {
+  if (!item.attachment || !attachmentsDir) return null;
+  const sep = attachmentsDir.includes("\\") ? "\\" : "/";
+  return convertFileSrc(`${attachmentsDir}${sep}${item.attachment}`);
 }
 export function thumbUrl(item: Item): string | null {
   if (!item.thumb || !thumbsDir) return null;
@@ -215,4 +251,15 @@ export function timeAgo(ms: number): string {
 
 export function errText(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}
+
+export const DAY = 86_400_000;
+export const isStale = (item: Item) => item.container_id == null && !item.archived && Date.now() - item.created_at > 14 * DAY;
+
+export const REVIEW_DAYS = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }

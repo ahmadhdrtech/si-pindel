@@ -2,8 +2,12 @@
   import type { Item } from "../lib/api";
   import ItemCard from "./ItemCard.svelte";
 
-  let { items, empty = "Belum ada apa-apa di sini.", onchanged }: { items: Item[]; empty?: string; onchanged?: () => void } =
-    $props();
+  let {
+    items,
+    empty = "Belum ada apa-apa di sini.",
+    onchanged,
+    context = null,
+  }: { items: Item[]; empty?: string; onchanged?: () => void; context?: number | null } = $props();
 </script>
 
 {#if items.length === 0}
@@ -11,7 +15,7 @@
 {:else}
   <div class="list">
     {#each items as item (item.id)}
-      <ItemCard {item} onchanged={() => onchanged?.()} />
+      <ItemCard {item} {context} onchanged={() => onchanged?.()} />
     {/each}
   </div>
 {/if}

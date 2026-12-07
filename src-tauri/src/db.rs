@@ -13,6 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::Result;
 
+pub const DAY: i64 = 86_400_000;
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -20,7 +22,7 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 pub fn open(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
@@ -138,6 +140,28 @@ fn migrate(conn: &Connection) -> Result<()> {
             );
             "#,
         )?;
+        conn.execute_batch("PRAGMA user_version = 1;")?;
+    }
+    if version < 2 {
+        conn.execute_batch(
+            r#"
+            -- Project boleh nempel ke satu Area.
+            ALTER TABLE containers ADD COLUMN area_id INTEGER REFERENCES containers(id) ON DELETE SET NULL;
+            -- Lampiran opsional (screenshot/foto atau voice note), file di folder attachments/.
+            ALTER TABLE items ADD COLUMN attachment TEXT;
+            ALTER TABLE items ADD COLUMN attachment_kind TEXT;
+            -- Kapan thumbnail terakhir dilihat di halaman detail (buat bersih-bersih cache).
+            ALTER TABLE items ADD COLUMN thumb_seen_at INTEGER;
+            -- Item bisa ditautkan ke container lain tanpa dipindah (mis. Resource dipakai Project).
+            CREATE TABLE IF NOT EXISTS item_links (
+                item_id      INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                container_id INTEGER NOT NULL REFERENCES containers(id) ON DELETE CASCADE,
+                created_at   INTEGER NOT NULL,
+                PRIMARY KEY (item_id, container_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_item_links_container ON item_links(container_id);
+            "#,
+        )?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
     }
     Ok(())
@@ -155,6 +179,7 @@ pub struct Container {
     pub description: String,
     pub due_date: Option<String>,
     pub archived: bool,
+    pub area_id: Option<i64>,
     pub item_count: i64,
     pub created_at: i64,
     pub updated_at: i64,
@@ -177,6 +202,10 @@ pub struct Item {
     pub archived: bool,
     pub pinned: bool,
     pub meta_status: String,
+    pub attachment: Option<String>,
+    pub attachment_kind: Option<String>,
+    /// Container lain tempat item ini ditautkan (tanpa dipindah).
+    pub links: Vec<i64>,
     pub tags: Vec<String>,
     pub highlight_count: i64,
     pub created_at: i64,
@@ -239,7 +268,7 @@ pub struct ItemPatch {
     pub tags: Option<Vec<String>>,
 }
 
-fn double_option<'de, D, T>(de: D) -> std::result::Result<Option<Option<T>>, D::Error>
+pub fn double_option<'de, D, T>(de: D) -> std::result::Result<Option<Option<T>>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: Deserialize<'de>,
@@ -271,6 +300,8 @@ pub struct MetaUpdate {
 #[derive(Debug, Clone, Serialize)]
 pub struct Stats {
     pub inbox: i64,
+    /// Item Inbox yang lebih dari 14 hari belum disortir.
+    pub stale: i64,
     pub total: i64,
     pub projects: i64,
     pub areas: i64,
@@ -291,13 +322,14 @@ fn row_container(r: &Row) -> rusqlite::Result<Container> {
         description: r.get("description")?,
         due_date: r.get("due_date")?,
         archived: r.get::<_, i64>("archived")? != 0,
+        area_id: r.get("area_id")?,
         item_count: r.get("item_count")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
     })
 }
 
-const CONTAINER_SELECT: &str = "SELECT c.*, (SELECT COUNT(*) FROM items i WHERE i.container_id = c.id) AS item_count FROM containers c";
+const CONTAINER_SELECT: &str = "SELECT c.*, (SELECT COUNT(*) FROM items i WHERE i.container_id = c.id) + (SELECT COUNT(*) FROM item_links l WHERE l.container_id = c.id) AS item_count FROM containers c";
 
 pub fn list_containers(conn: &Connection, include_archived: bool) -> Result<Vec<Container>> {
     let sql = format!(
@@ -345,8 +377,15 @@ pub fn update_container(
     description: Option<&str>,
     due_date: Option<Option<&str>>,
     archived: Option<bool>,
+    area_id: Option<Option<i64>>,
 ) -> Result<Container> {
     let t = now();
+    if let Some(a) = area_id {
+        if a == Some(id) {
+            return Err(crate::error::Error::Msg("tidak bisa menempel ke dirinya sendiri".into()));
+        }
+        conn.execute("UPDATE containers SET area_id=?1, updated_at=?2 WHERE id=?3", params![a, t, id])?;
+    }
     if let Some(k) = kind {
         conn.execute("UPDATE containers SET kind=?1, updated_at=?2 WHERE id=?3", params![k, t, id])?;
     }
@@ -377,6 +416,7 @@ pub fn delete_container(conn: &Connection, id: i64) -> Result<()> {
 
 fn row_item(r: &Row) -> rusqlite::Result<Item> {
     let tags: Option<String> = r.get("tag_list")?;
+    let links: Option<String> = r.get("link_list")?;
     Ok(Item {
         id: r.get("id")?,
         kind: r.get("kind")?,
@@ -393,6 +433,11 @@ fn row_item(r: &Row) -> rusqlite::Result<Item> {
         archived: r.get::<_, i64>("archived")? != 0,
         pinned: r.get::<_, i64>("pinned")? != 0,
         meta_status: r.get("meta_status")?,
+        attachment: r.get("attachment")?,
+        attachment_kind: r.get("attachment_kind")?,
+        links: links
+            .map(|s| s.split(',').filter_map(|x| x.parse().ok()).collect())
+            .unwrap_or_default(),
         tags: tags
             .map(|s| s.split('\u{1f}').filter(|t| !t.is_empty()).map(String::from).collect())
             .unwrap_or_default(),
@@ -404,7 +449,8 @@ fn row_item(r: &Row) -> rusqlite::Result<Item> {
 
 const ITEM_SELECT: &str = "SELECT i.*,
     (SELECT group_concat(t.name, char(31)) FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = i.id) AS tag_list,
-    (SELECT COUNT(*) FROM highlights h WHERE h.item_id = i.id) AS highlight_count
+    (SELECT COUNT(*) FROM highlights h WHERE h.item_id = i.id) AS highlight_count,
+    (SELECT group_concat(l.container_id) FROM item_links l WHERE l.item_id = i.id) AS link_list
   FROM items i";
 
 pub fn get_item(conn: &Connection, id: i64) -> Result<Item> {
@@ -444,13 +490,20 @@ pub fn list_items(conn: &Connection, f: &ItemFilter) -> Result<Vec<Item>> {
     match scope {
         "inbox" => wh.push("i.container_id IS NULL AND i.archived = 0".into()),
         "container" => {
-            wh.push("i.container_id = ?".into());
-            args.push(Value::Integer(f.container_id.unwrap_or(-1)));
+            let cid = f.container_id.unwrap_or(-1);
+            wh.push("(i.container_id = ? OR i.id IN (SELECT item_id FROM item_links WHERE container_id = ?))".into());
+            args.push(Value::Integer(cid));
+            args.push(Value::Integer(cid));
         }
         "archived" => wh.push(
             "(i.archived = 1 OR i.container_id IN (SELECT id FROM containers WHERE archived = 1))".into(),
         ),
         "pinned" => wh.push("i.pinned = 1".into()),
+        // Inbox yang sudah lebih dari 14 hari belum disortir.
+        "stale" => {
+            wh.push("i.container_id IS NULL AND i.archived = 0 AND i.created_at < ?".into());
+            args.push(Value::Integer(now() - 14 * DAY));
+        }
         _ => {}
     }
     if let Some(s) = f.source.as_deref().filter(|s| !s.is_empty()) {
@@ -834,6 +887,11 @@ pub fn stats(conn: &Connection) -> Result<Stats> {
     let q = |sql: &str| -> Result<i64> { Ok(conn.query_row(sql, [], |r| r.get(0))?) };
     Ok(Stats {
         inbox: q("SELECT COUNT(*) FROM items WHERE container_id IS NULL AND archived = 0")?,
+        stale: conn.query_row(
+            "SELECT COUNT(*) FROM items WHERE container_id IS NULL AND archived = 0 AND created_at < ?1",
+            [now() - 14 * DAY],
+            |r| r.get(0),
+        )?,
         total: q("SELECT COUNT(*) FROM items")?,
         projects: q("SELECT COUNT(*) FROM containers WHERE kind='project' AND archived=0")?,
         areas: q("SELECT COUNT(*) FROM containers WHERE kind='area' AND archived=0")?,
@@ -873,6 +931,233 @@ pub fn export_all(conn: &Connection) -> Result<serde_json::Value> {
         "outputs": list_outputs(conn)?,
         "rules": list_rules(conn)?,
     }))
+}
+
+// ---------------------------------------------------------------------------
+// Tautan item ke container lain (tanpa dipindah)
+// ---------------------------------------------------------------------------
+
+pub fn link_item(conn: &Connection, item_id: i64, container_id: i64) -> Result<Item> {
+    let home: Option<i64> = conn.query_row("SELECT container_id FROM items WHERE id=?1", [item_id], |r| r.get(0))?;
+    if home != Some(container_id) {
+        conn.execute(
+            "INSERT OR IGNORE INTO item_links(item_id, container_id, created_at) VALUES (?1, ?2, ?3)",
+            params![item_id, container_id, now()],
+        )?;
+    }
+    get_item(conn, item_id)
+}
+
+pub fn unlink_item(conn: &Connection, item_id: i64, container_id: i64) -> Result<Item> {
+    conn.execute("DELETE FROM item_links WHERE item_id=?1 AND container_id=?2", params![item_id, container_id])?;
+    get_item(conn, item_id)
+}
+
+// ---------------------------------------------------------------------------
+// Saran folder PARA berbasis skor (tanpa AI)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Suggestion {
+    pub container_id: i64,
+    pub name: String,
+    pub kind: String,
+    pub score: i64,
+    pub reasons: Vec<String>,
+}
+
+const STOPWORDS: &[&str] = &[
+    "yang", "dan", "di", "ke", "dari", "ini", "itu", "untuk", "dengan", "pada", "ada", "juga", "atau", "tidak",
+    "aja", "buat", "bisa", "lagi", "sama", "kalau", "nya", "gw", "lu", "the", "and", "for", "with", "you", "your",
+    "this", "that", "are", "was", "how", "what", "why", "from", "www", "com", "http", "https", "video", "watch",
+];
+
+/// Pecah teks jadi kata kunci huruf kecil (>= 3 huruf, tanpa kata umum).
+pub fn keywords(text: &str) -> std::collections::HashSet<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3 && !w.chars().all(|c| c.is_ascii_digit()) && !STOPWORDS.contains(w))
+        .map(String::from)
+        .collect()
+}
+
+fn host(url: &Option<String>) -> Option<String> {
+    url.as_deref()
+        .and_then(|u| url::Url::parse(u).ok())
+        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").trim_start_matches("m.").to_lowercase()))
+}
+
+/// Skor tiap Project/Area/Resource aktif untuk satu item:
+/// - aturan pengguna yang mengarah ke container itu (bobot terbesar)
+/// - kata yang sama dengan nama/deskripsi container atau tag item di dalamnya
+/// - riwayat: domain/kreator yang sama pernah ditaruh di situ
+/// - aktivitas: container yang baru dipakai/disentuh, project dengan tenggat dekat
+pub fn suggest_containers(conn: &Connection, item_id: i64, limit: usize) -> Result<Vec<Suggestion>> {
+    let item = get_item(conn, item_id)?;
+    let containers = list_containers(conn, false)?;
+    if containers.is_empty() {
+        return Ok(vec![]);
+    }
+    let words = keywords(&format!("{} {} {} {}", item.title, item.description, item.note, item.tags.join(" ")));
+    let item_host = host(&item.url);
+    let rules = list_rules(conn)?;
+    let t = now();
+
+    let mut out = Vec::new();
+    for c in containers.iter().filter(|c| Some(c.id) != item.container_id) {
+        let mut score = 0i64;
+        let mut reasons = Vec::new();
+
+        if rules.iter().any(|r| r.container_id == Some(c.id) && rule_matches(r, &item)) {
+            score += 100;
+            reasons.push("cocok dengan aturan".to_string());
+        }
+
+        let cwords = keywords(&format!("{} {}", c.name, c.description));
+        let mut hits: Vec<&String> = words.iter().filter(|w| cwords.contains(*w)).collect();
+        hits.sort();
+        if !hits.is_empty() {
+            score += 20 * hits.len().min(3) as i64;
+            reasons.push(format!("kata “{}”", hits.iter().take(2).map(|s| s.as_str()).collect::<Vec<_>>().join("”, “")));
+        }
+
+        // Tag & riwayat dari item yang sudah ada di container ini.
+        let mut st = conn.prepare(
+            "SELECT i.url, i.author,
+                    (SELECT group_concat(t.name, ' ') FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = i.id)
+             FROM items i WHERE i.container_id = ?1 AND i.id != ?2
+             UNION ALL
+             SELECT i.url, i.author,
+                    (SELECT group_concat(t.name, ' ') FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = i.id)
+             FROM item_links l JOIN items i ON i.id = l.item_id WHERE l.container_id = ?1 AND i.id != ?2
+             LIMIT 300",
+        )?;
+        let rows = st
+            .query_map(params![c.id, item.id], |r| {
+                Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let same_host = item_host.as_ref().map(|h| rows.iter().filter(|(u, _, _)| host(u).as_ref() == Some(h)).count()).unwrap_or(0);
+        // Domain umum (youtube.com dll.) kurang bermakna, jadi bobotnya kecil.
+        if same_host > 0 {
+            score += (same_host as i64 * 4).min(20);
+            reasons.push(format!("{same_host} item dari {} di sini", item_host.as_deref().unwrap_or("")));
+        }
+        if !item.author.is_empty() {
+            let same_author = rows.iter().filter(|(_, a, _)| a.eq_ignore_ascii_case(&item.author)).count();
+            if same_author > 0 {
+                score += (same_author as i64 * 10).min(30);
+                reasons.push(format!("kreator sama ({})", item.author));
+            }
+        }
+        if !item.tags.is_empty() {
+            let ctags: std::collections::HashSet<String> = rows
+                .iter()
+                .filter_map(|(_, _, t)| t.clone())
+                .flat_map(|t| t.split(' ').map(|x| x.to_lowercase()).collect::<Vec<_>>())
+                .collect();
+            let shared = item.tags.iter().filter(|t| ctags.contains(&t.to_lowercase())).count();
+            if shared > 0 {
+                score += (shared as i64 * 10).min(30);
+                reasons.push("tag sama".to_string());
+            }
+        }
+
+        if score == 0 {
+            continue;
+        }
+        // Aktivitas hanya jadi penentu urutan, bukan alasan utama.
+        let last_used: i64 = conn.query_row(
+            "SELECT MAX(COALESCE((SELECT MAX(updated_at) FROM items WHERE container_id = ?1), 0), ?2)",
+            params![c.id, c.updated_at],
+            |r| r.get(0),
+        )?;
+        if t - last_used < 7 * DAY {
+            score += 5;
+        }
+        if c.kind == "project" {
+            score += 3;
+        }
+        out.push(Suggestion { container_id: c.id, name: c.name.clone(), kind: c.kind.clone(), score, reasons });
+    }
+    // Urutan: skor, lalu Project > Area > Resource (pertanyaan "buat proyek mana?").
+    let rank = |k: &str| match k { "project" => 0, "area" => 1, _ => 2 };
+    out.sort_by(|a, b| b.score.cmp(&a.score).then(rank(&a.kind).cmp(&rank(&b.kind))));
+    out.truncate(limit);
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// Catatan terkait: tag, kreator, atau domain yang sama
+// ---------------------------------------------------------------------------
+
+pub fn related_items(conn: &Connection, item_id: i64, limit: usize) -> Result<Vec<Item>> {
+    let item = get_item(conn, item_id)?;
+    let h = host(&item.url).unwrap_or_default();
+    let mut st = conn.prepare(
+        "SELECT i.id,
+            (SELECT COUNT(*) FROM item_tags a JOIN item_tags b ON a.tag_id = b.tag_id WHERE a.item_id = i.id AND b.item_id = ?1) * 3
+            + CASE WHEN ?2 != '' AND i.author = ?2 COLLATE NOCASE THEN 4 ELSE 0 END
+            + CASE WHEN ?3 != '' AND (i.url LIKE '%://' || ?3 || '/%' OR i.url LIKE '%://www.' || ?3 || '/%') THEN 1 ELSE 0 END
+            AS score
+         FROM items i WHERE i.id != ?1 ORDER BY score DESC, i.updated_at DESC LIMIT ?4",
+    )?;
+    let ids: Vec<(i64, i64)> = st
+        .query_map(params![item_id, item.author, h, (limit * 3) as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Domain besar (youtube.com) saja tidak cukup: butuh skor > 1 kecuali domain kecil.
+    let generic = matches!(h.as_str(), "youtube.com" | "youtu.be" | "instagram.com" | "tiktok.com" | "t.me" | "twitter.com" | "x.com" | "facebook.com");
+    ids.into_iter()
+        .filter(|(_, sc)| if generic { *sc > 1 } else { *sc > 0 })
+        .take(limit)
+        .map(|(id, _)| get_item(conn, id))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Lampiran & cache thumbnail
+// ---------------------------------------------------------------------------
+
+/// Simpan nama file lampiran. Mengembalikan nama file lama (kalau ada) untuk dihapus.
+pub fn set_attachment(conn: &Connection, item_id: i64, file: Option<&str>, kind: Option<&str>) -> Result<Option<String>> {
+    let old: Option<String> = conn.query_row("SELECT attachment FROM items WHERE id=?1", [item_id], |r| r.get(0))?;
+    conn.execute(
+        "UPDATE items SET attachment=?1, attachment_kind=?2, updated_at=?3 WHERE id=?4",
+        params![file, kind, now(), item_id],
+    )?;
+    Ok(old.filter(|o| Some(o.as_str()) != file))
+}
+
+pub fn set_thumb(conn: &Connection, item_id: i64, thumb: Option<&str>) -> Result<()> {
+    conn.execute("UPDATE items SET thumb=?1, updated_at=?2 WHERE id=?3", params![thumb, now(), item_id])?;
+    Ok(())
+}
+
+pub fn touch_thumb(conn: &Connection, item_id: i64) -> Result<()> {
+    conn.execute("UPDATE items SET thumb_seen_at=?1 WHERE id=?2 AND thumb IS NOT NULL", params![now(), item_id])?;
+    Ok(())
+}
+
+/// Thumbnail urut dari yang paling lama tidak dilihat (lalu yang paling lama dibuat).
+pub fn thumbs_oldest_first(conn: &Connection) -> Result<Vec<(i64, String)>> {
+    let mut st = conn.prepare(
+        "SELECT id, thumb FROM items WHERE thumb IS NOT NULL
+         ORDER BY COALESCE(thumb_seen_at, created_at) ASC",
+    )?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Item link yang metadatanya belum berhasil diambil (misalnya saat offline).
+pub fn items_needing_meta(conn: &Connection, limit: i64) -> Result<Vec<i64>> {
+    let mut st = conn.prepare(
+        "SELECT id FROM items WHERE url IS NOT NULL AND meta_status IN ('pending','failed')
+         AND created_at > ?1 ORDER BY created_at DESC LIMIT ?2",
+    )?;
+    let rows = st
+        .query_map(params![now() - 30 * DAY, limit], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -940,6 +1225,89 @@ mod tests {
         assert_eq!(other.container_id, None);
         assert_eq!(other.tags, vec!["rust".to_string()]);
         assert_eq!(other.title, "Belajar Rust");
+    }
+
+    #[test]
+    fn schema_v2_project_in_area() {
+        let c = open_in_memory().unwrap();
+        let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, SCHEMA_VERSION);
+        let a = create_container(&c, "area", "Bengkel", "", None).unwrap();
+        let p = create_container(&c, "project", "Servis", "", None).unwrap();
+        let p = update_container(&c, p.id, None, None, None, None, None, Some(Some(a.id))).unwrap();
+        assert_eq!(p.area_id, Some(a.id));
+        assert!(update_container(&c, a.id, None, None, None, None, None, Some(Some(a.id))).is_err());
+    }
+
+    #[test]
+    fn link_without_moving() {
+        let c = open_in_memory().unwrap();
+        let r = create_container(&c, "resource", "Kompresor", "", None).unwrap();
+        let p = create_container(&c, "project", "Servis bulanan", "", None).unwrap();
+        let it = link(&c, "https://a.com/x", "Tips oli");
+        update_item(&c, it.id, &ItemPatch { container_id: Some(Some(r.id)), ..Default::default() }).unwrap();
+        let it = link_item(&c, it.id, p.id).unwrap();
+        assert_eq!(it.container_id, Some(r.id));
+        assert_eq!(it.links, vec![p.id]);
+        let in_p = list_items(&c, &ItemFilter { scope: Some("container".into()), container_id: Some(p.id), ..Default::default() }).unwrap();
+        assert_eq!(in_p.len(), 1);
+        assert_eq!(get_container(&c, p.id).unwrap().item_count, 1);
+        // Menautkan ke rumahnya sendiri diabaikan.
+        assert_eq!(link_item(&c, it.id, r.id).unwrap().links, vec![p.id]);
+        assert!(unlink_item(&c, it.id, p.id).unwrap().links.is_empty());
+    }
+
+    #[test]
+    fn suggestions_rank_rules_words_and_history() {
+        let c = open_in_memory().unwrap();
+        let kompresor = create_container(&c, "project", "Servis kompresor bengkel", "", None).unwrap();
+        let resep = create_container(&c, "resource", "Resep masakan", "", None).unwrap();
+        let video = create_container(&c, "resource", "Video belajar", "", None).unwrap();
+        create_rule(&c, "domain", "cookpad.com", Some(resep.id), None).unwrap();
+
+        // Kata di judul cocok dengan nama project.
+        let a = link(&c, "https://blog.id/a", "Cara rawat kompresor angin");
+        let s = suggest_containers(&c, a.id, 3).unwrap();
+        assert_eq!(s[0].container_id, kompresor.id);
+        assert!(s[0].reasons[0].contains("kompresor"));
+
+        // Aturan domain menang.
+        let b = link(&c, "https://cookpad.com/resep/1", "Kompresor? bukan, ini soto");
+        // aturan sudah langsung memindahkan item, jadi kembalikan ke Inbox dulu
+        update_item(&c, b.id, &ItemPatch { container_id: Some(None), ..Default::default() }).unwrap();
+        let s = suggest_containers(&c, b.id, 3).unwrap();
+        assert_eq!(s[0].container_id, resep.id);
+
+        // Riwayat kreator.
+        let v1 = link(&c, "https://youtube.com/watch?v=1", "Satu");
+        apply_meta(&c, v1.id, &MetaUpdate { author: Some("Pak Guru".into()), status: "ok".into(), ..Default::default() }).unwrap();
+        update_item(&c, v1.id, &ItemPatch { container_id: Some(Some(video.id)), ..Default::default() }).unwrap();
+        let v2 = link(&c, "https://youtube.com/watch?v=2", "Dua");
+        apply_meta(&c, v2.id, &MetaUpdate { author: Some("pak guru".into()), status: "ok".into(), ..Default::default() }).unwrap();
+        let s = suggest_containers(&c, v2.id, 3).unwrap();
+        assert_eq!(s[0].container_id, video.id);
+        assert!(s[0].reasons.iter().any(|r| r.contains("kreator")));
+
+        // Tidak ada kecocokan sama sekali -> kosong (tidak menebak asal).
+        let z = link(&c, "https://xyz.org", "Zebra");
+        assert!(suggest_containers(&c, z.id, 3).unwrap().is_empty());
+    }
+
+    #[test]
+    fn related_and_stale() {
+        let c = open_in_memory().unwrap();
+        let a = link(&c, "https://a.com/1", "A");
+        let b = link(&c, "https://b.com/2", "B");
+        let _x = link(&c, "https://c.com/3", "C");
+        update_item(&c, a.id, &ItemPatch { tags: Some(vec!["bengkel".into()]), ..Default::default() }).unwrap();
+        update_item(&c, b.id, &ItemPatch { tags: Some(vec!["bengkel".into()]), ..Default::default() }).unwrap();
+        let rel = related_items(&c, a.id, 5).unwrap();
+        assert_eq!(rel.iter().map(|i| i.id).collect::<Vec<_>>(), vec![b.id]);
+
+        c.execute("UPDATE items SET created_at = ?1 WHERE id = ?2", params![now() - 20 * DAY, a.id]).unwrap();
+        assert_eq!(stats(&c).unwrap().stale, 1);
+        let stale = list_items(&c, &ItemFilter { scope: Some("stale".into()), ..Default::default() }).unwrap();
+        assert_eq!(stale.len(), 1);
     }
 
     #[test]

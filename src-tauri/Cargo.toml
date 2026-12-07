@@ -1,6 +1,6 @@
 [package]
 name = "si-pindel"
-version = "0.1.0"
+version = "0.2.0"
 description = "Si Pindel (Simpenan Piandel): second brain app dengan metode CODE + PARA"
 authors = ["Si Pindel contributors"]
 license = "MIT"

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
-  import { api, capturePlugin, setThumbsDir, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
+  import { api, capturePlugin, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
   import { app, go } from "./lib/store.svelte";
   import Inbox from "./views/Inbox.svelte";
   import Para from "./views/Para.svelte";
@@ -11,6 +11,7 @@
   import OutputEditor from "./views/OutputEditor.svelte";
   import Settings from "./views/Settings.svelte";
   import Quick from "./views/Quick.svelte";
+  import Review from "./views/Review.svelte";
 
   let ready = $state(false);
   /** Lembar tangkap cepat di Android (dari share sheet / gelembung). */
@@ -31,9 +32,11 @@
     let unlisten: (() => void) | undefined;
     (async () => {
       app.info = await api.appInfo();
-      setThumbsDir(app.info.thumbs_dir);
+      setDirs(app.info);
       await app.refresh();
       ready = true;
+      // Info link yang tertunda (disimpan saat offline) diambil lagi.
+      api.retryPendingMeta().catch(() => {});
       const un = await listen("item-updated", () => app.refresh());
       unlisten = un;
       if (app.info.platform === "android") {
@@ -49,6 +52,8 @@
     })();
     const onVis = () => document.visibilityState === "visible" && checkShares();
     document.addEventListener("visibilitychange", onVis);
+    const onOnline = () => api.retryPendingMeta().catch(() => {});
+    window.addEventListener("online", onOnline);
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -59,6 +64,7 @@
     return () => {
       unlisten?.();
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", onOnline);
       window.removeEventListener("keydown", onKey);
     };
   });
@@ -88,6 +94,9 @@
       </div>
       <div class="group faint">CODE</div>
       <a href="#/inbox" class:active={r.name === "inbox"}>📥 Inbox {#if app.stats?.inbox}<span class="count">{app.stats.inbox}</span>{/if}</a>
+      {#if app.stats?.inbox}
+        <a class="sub" href="#/review" class:active={r.name === "review"}>Review satu per satu{app.reviewDue ? " · hari ini" : ""}</a>
+      {/if}
       <a href="#/search" class:active={r.name === "search"}>🔎 Cari <span class="faint kbd">Ctrl K</span></a>
       <a href="#/express" class:active={r.name === "express" || r.name === "output"}>✍️ Express</a>
       <div class="group faint">PARA</div>
@@ -136,11 +145,13 @@
         {#key `${r.id}-${r.from.join(",")}`}<OutputEditor id={r.id} from={r.from} />{/key}
       {:else if r.name === "settings"}
         <Settings />
+      {:else if r.name === "review"}
+        <Review />
       {/if}
     </main>
 
     <nav class="bottom">
-      <a href="#/inbox" class:active={r.name === "inbox"}><span>📥</span>Inbox</a>
+      <a href="#/inbox" class:active={r.name === "inbox" || r.name === "review"}><span>📥</span>Inbox</a>
       <a href="#/para/project" class:active={isPara}><span>🗂️</span>PARA</a>
       <a href="#/search" class:active={r.name === "search"}><span>🔎</span>Cari</a>
       <a href="#/express" class:active={r.name === "express" || r.name === "output"}><span>✍️</span>Express</a>
