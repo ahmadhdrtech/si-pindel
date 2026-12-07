@@ -4,16 +4,20 @@
   import { api, errText, type Item } from "../lib/api";
   import { app } from "../lib/store.svelte";
   import VoiceRecorder from "./VoiceRecorder.svelte";
+  import { clearDraft, loadDraft, saveDraft } from "../lib/draft";
 
   let {
     containerId = null,
     initialText = "",
     autofocus = false,
+    draftKey,
     oncaptured,
   }: {
     containerId?: number | null;
     initialText?: string;
     autofocus?: boolean;
+    /** Kunci draft; default per tempat (Inbox / project). */
+    draftKey?: string;
     oncaptured?: (item: Item, duplicate: boolean) => void;
   } = $props();
 
@@ -24,6 +28,24 @@
   let showNote = $state(false);
   let input: HTMLTextAreaElement | undefined = $state();
 
+  // Draft: pulihkan tulisan yang belum disimpan, simpan otomatis tiap ketikan.
+  const dKey = untrack(() => draftKey ?? `capture:${containerId ?? "inbox"}`);
+  type Draft = { text: string; note: string; idea: boolean };
+  untrack(() => {
+    const d = loadDraft<Draft>(dKey);
+    if (d && !text) {
+      text = d.text ?? "";
+      note = d.note ?? "";
+      idea = !!d.idea;
+      showNote = !!note;
+      if (text || note) app.notify("Draft dipulihkan");
+    }
+  });
+  $effect(() => {
+    const d: Draft = { text, note, idea };
+    saveDraft(dKey, d, !text.trim() && !note.trim());
+  });
+
   $effect(() => {
     if (autofocus) input?.focus();
   });
@@ -31,7 +53,8 @@
   const hasUrl = $derived(/https?:\/\/\S+/.test(text));
 
   export function setText(t: string) {
-    text = t;
+    // Jangan timpa draft yang sedang ditulis: tambahkan di bawahnya.
+    text = text.trim() && !text.includes(t) ? `${text.trim()}\n${t}` : t;
     input?.focus();
   }
 
@@ -60,6 +83,7 @@
       note = "";
       showNote = false;
       idea = false;
+      clearDraft(dKey);
       app.notify(res.duplicate ? "Link sudah ada, catatan ditambahkan" : "Tersimpan ✓");
       await app.refresh();
       oncaptured?.(res.item, res.duplicate);

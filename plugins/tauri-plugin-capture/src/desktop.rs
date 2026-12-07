@@ -16,6 +16,7 @@ impl<R: Runtime> Capture<R> {
         Ok(match method {
             "getPendingShares" => json!({ "shares": [] }),
             "overlayStatus" => json!({ "supported": false, "granted": false, "running": false }),
+            "safeArea" => json!({ "top": 0, "bottom": 0 }),
             _ => crate::empty(),
         })
     }

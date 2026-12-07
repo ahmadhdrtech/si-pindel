@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -146,9 +146,11 @@ jobs:
           name: si-pindel-android-arm64
           path: si-pindel-arm64.apk
 
-  # Taruh hasil build di halaman Releases (gampang diunduh dari HP).
-  # - Tag v*            -> rilis resmi bernama tag itu.
-  # - main / jalan manual -> pre-release "dev-<branch>" yang ditimpa tiap build.
+  # Setiap commit yang di-push dibangun lalu dipajang di Releases + tag (gampang diunduh dari HP).
+  # - main        -> rilis "v<versi>-build.<n>", ditandai Latest.
+  # - branch lain -> pre-release "v<versi>-<branch>.<n>".
+  # - tag v*      -> rilis resmi bernama tag itu.
+  # Rilis otomatis yang lama dibersihkan: disimpan 10 terakhir per branch.
   release:
     needs: [desktop, android]
     if: github.event_name != 'pull_request'
@@ -159,7 +161,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -167,6 +168,8 @@ jobs:
           SHA: ${{ github.sha }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
+          RUN: ${{ github.run_number }}
+          MSG: ${{ github.event.head_commit.message }}
         run: |
           set -e
           mkdir -p files
@@ -174,11 +177,24 @@ jobs:
           ls -la files
           if [ "$REF_TYPE" = tag ]; then
             gh release create "$REF_NAME" files/* -R "$REPO" --title "Si Pindel $REF_NAME" --generate-notes
-          else
-            BR=$(echo "$REF_NAME" | tr '/' '-' | tr -cd 'A-Za-z0-9._-')
-            TAG="dev-$BR"
-            gh release delete "$TAG" -R "$REPO" --cleanup-tag -y || true
-            gh release create "$TAG" files/* -R "$REPO" --target "$SHA" --prerelease \
-              --title "Build terbaru ($REF_NAME)" \
-              --notes "Build otomatis dari \`$REF_NAME\` commit ${SHA:0:12}. Untuk Android unduh **si-pindel-arm64.apk**. Kalau APK ditandatangani kunci sementara, uninstall versi lama dulu sebelum pasang."
+            exit 0
           fi
+          VER=$(gh api "repos/$REPO/contents/package.json?ref=$SHA" --jq .content | base64 -d | jq -r .version)
+          BR=$(echo "$REF_NAME" | tr '/' '-' | tr -cd 'A-Za-z0-9._-')
+          if [ "$REF_NAME" = main ]; then
+            PREFIX="v$VER-build."; FLAGS="--latest"
+          else
+            PREFIX="v$VER-$BR."; FLAGS="--prerelease --latest=false"
+          fi
+          TAG="$PREFIX$RUN"
+          SUBJECT=$(printf '%s' "${MSG:-build manual}" | head -1)
+          printf 'Build otomatis dari `%s` commit `%s`.\n\n> %s\n\nAndroid: unduh **si-pindel-arm64.apk**. Kalau APK masih ditandatangani kunci sementara, uninstall versi lama dulu sebelum pasang.\n' \
+            "$REF_NAME" "${SHA:0:12}" "$SUBJECT" > notes.md
+          gh release create "$TAG" files/* -R "$REPO" --target "$SHA" $FLAGS \
+            --title "Si Pindel $TAG" --notes-file notes.md
+          # Bersihkan: simpan 10 rilis otomatis terakhir untuk branch ini.
+          gh api "repos/$REPO/releases?per_page=100" --jq ".[] | select(.tag_name | startswith(\"$PREFIX\")) | .tag_name" \
+            | awk -F. '{print $NF" "$0}' | sort -k1,1nr | tail -n +11 | cut -d' ' -f2 \
+            | while read -r old; do gh release delete "$old" -R "$REPO" --cleanup-tag -y; done
+          # Rilis bergulir model lama (dev-<branch>) tidak dipakai lagi.
+          gh release delete "dev-$BR" -R "$REPO" --cleanup-tag -y 2>/dev/null || true

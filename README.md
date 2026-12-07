@@ -25,6 +25,7 @@ Detail lain:
 - Batas cache thumbnail (default 200 MB): kalau lewat, thumbnail yang paling lama tidak dibuka dihapus duluan; link dan catatan tetap aman.
 - Catatan terkait di halaman item (situs/kreator/tag yang sama).
 - Mode gelap mengikuti sistem.
+- Tulisan yang belum disimpan jadi **draft** otomatis, jadi tidak hilang saat pindah aplikasi.
 
 | Desktop: tangkap cepat | Android (tampilan sempit) | Express |
 | --- | --- | --- |
@@ -71,7 +72,7 @@ bun run check                 # type-check Svelte/TypeScript
 
 Workflow `.github/workflows/build.yml` menjalankan tes, lalu membangun:
 
-- APK Android (arm64) — diunduh dari halaman **[Releases](../../releases)** (bisa dari HP). Push ke `main` atau jalan manual memperbarui pre-release `dev-<branch>`; push tag `v*` (mis. `v0.2.0`) membuat rilis resmi.
+- APK Android (arm64) dan installer desktop — diunduh dari halaman **[Releases](../../releases)** (bisa dari HP). Setiap commit yang di-push otomatis dibangun dan dipajang sebagai rilis + tag: `main` → `v<versi>-build.<n>` (Latest), branch lain → pre-release `v<versi>-<branch>.<n>`. Disimpan 10 terakhir per branch. Push tag `v*` (mis. `v0.2.0`) membuat rilis resmi.
 - Installer Linux (`.deb`, `.AppImage`), Windows (`.msi`, `.exe`), macOS (`.dmg`)
 
 APK dari CI ditandatangani dengan kunci sementara kalau secret `ANDROID_KEYSTORE_BASE64` belum diisi. Itu cukup untuk dicoba, tapi untuk update tanpa uninstall, isi secret berikut sekali:

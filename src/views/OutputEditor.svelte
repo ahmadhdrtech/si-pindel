@@ -4,6 +4,7 @@
   import { app, go } from "../lib/store.svelte";
   import OrganizeSelect from "../components/OrganizeSelect.svelte";
   import SourceIcon from "../components/SourceIcon.svelte";
+  import { onLeave } from "../lib/draft";
 
   let { id, from = [] }: { id: number | null; from?: number[] } = $props();
 
@@ -56,6 +57,9 @@
     const t = setTimeout(() => api.listItems({ scope: "all", query: q, limit: 8 }).then((r) => (pickResults = r)), 150);
     return () => clearTimeout(t);
   });
+
+  // Simpan otomatis saat app ke background supaya tulisan tidak hilang.
+  $effect(() => onLeave(() => dirty && (title.trim() || body.trim()) && save(true)));
 
   async function save(quiet = false) {
     try {
