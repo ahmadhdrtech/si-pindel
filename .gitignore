@@ -8,3 +8,7 @@ src-tauri/gen/android/
 src-tauri/gen/apple/
 plugins/*/android/.tauri/
 plugins/*/target/
+
+# Kunci tanda tangan APK, jangan pernah di-commit
+*.jks
+*.keystore
