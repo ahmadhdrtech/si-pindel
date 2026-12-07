@@ -135,7 +135,23 @@ jobs:
           echo "APK: $APK"
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > release.jks
+            # Buang enter/spasi nyasar dari secret (sering ikut saat copy-paste dari Windows).
+            printf '%s' "$KS_B64" | tr -d '\r\n\t ' | base64 -d > release.jks
+            KS_PASS=$(printf '%s' "$KS_PASS" | tr -d '\r\n')
+            KEY_PASS=$(printf '%s' "${KEY_PASS:-$KS_PASS}" | tr -d '\r\n')
+            KEY_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n' | sed 's/^ *//;s/ *$//')
+            echo "Keystore: $(wc -c < release.jks) byte, sha256 $(sha256sum release.jks | cut -c1-16)…"
+            if ! keytool -list -keystore release.jks -storepass "$KS_PASS" > ks.txt 2>&1; then
+              cat ks.txt
+              echo "::error::Password keystore (ANDROID_KEYSTORE_PASSWORD) tidak cocok dengan keystore di ANDROID_KEYSTORE_BASE64. Cek ulang password, atau isi ulang base64-nya."
+              exit 1
+            fi
+            if ! grep -qi "^$KEY_ALIAS," ks.txt; then
+              echo "Alias yang ada di keystore:"; grep -i "PrivateKeyEntry" ks.txt | cut -d, -f1
+              echo "::error::Alias '$KEY_ALIAS' (ANDROID_KEY_ALIAS) tidak ada di keystore."
+              exit 1
+            fi
+            rm -f ks.txt
           else
             echo "::warning::Secret keystore belum diisi, APK ditandatangani dengan kunci sementara."
             KS_PASS=sipindel; KEY_PASS=sipindel; KEY_ALIAS=sipindel
