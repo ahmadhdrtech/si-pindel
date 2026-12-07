@@ -1,5 +1,6 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, applySafeArea, capturePlugin, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
   import { app, go } from "./lib/store.svelte";
   import Inbox from "./views/Inbox.svelte";
@@ -37,6 +38,8 @@
       ready = true;
       // Info link yang tertunda (disimpan saat offline) diambil lagi.
       api.retryPendingMeta().catch(() => {});
+      // Cek versi baru di GitHub Releases (maks. tiap 6 jam, bisa dimatikan).
+      app.checkUpdate().catch(() => {});
       const un = await listen("item-updated", () => app.refresh());
       unlisten = un;
       if (app.info.platform === "android") {
@@ -52,7 +55,11 @@
         }
       }
     })();
-    const onVis = () => document.visibilityState === "visible" && checkShares();
+    const onVis = () => {
+      if (document.visibilityState !== "visible") return;
+      checkShares();
+      app.checkUpdate().catch(() => {});
+    };
     document.addEventListener("visibilitychange", onVis);
     const onOnline = () => api.retryPendingMeta().catch(() => {});
     window.addEventListener("online", onOnline);
@@ -122,6 +129,15 @@
     </nav>
 
     <main>
+      {#if app.updateBanner}
+        {@const u = app.updateBanner}
+        <div class="update" role="status">
+          <span class="grow">🎉 Versi baru <b>{u.tag}</b> tersedia.</span>
+          <button class="primary" onclick={() => openUrl(u.download_url ?? u.url)}>Unduh</button>
+          <button class="ghost" onclick={() => openUrl(u.url)}>Lihat</button>
+          <button class="ghost" onclick={() => app.dismissUpdate()} title="Ingatkan lagi kalau ada versi yang lebih baru">Nanti</button>
+        </div>
+      {/if}
       {#if isPara}
         <div class="tabs">
           {#each paraKinds as k}
@@ -274,6 +290,22 @@
   }
   .bottom {
     display: none;
+  }
+  .update {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    max-width: 860px;
+    margin: 0.8rem auto 0;
+    padding: 0.6rem 0.8rem;
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent);
+    width: calc(100% - 2.5rem);
+  }
+  .update .grow {
+    min-width: 12rem;
   }
   .toast {
     position: fixed;

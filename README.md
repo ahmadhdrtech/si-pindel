@@ -25,6 +25,7 @@ Detail lain:
 - Batas cache thumbnail (default 200 MB): kalau lewat, thumbnail yang paling lama tidak dibuka dihapus duluan; link dan catatan tetap aman.
 - Catatan terkait di halaman item (situs/kreator/tag yang sama).
 - Mode gelap mengikuti sistem.
+- **Cek pembaruan**: app membaca daftar rilis di GitHub saat dibuka (maks. tiap 6 jam) dan menampilkan banner kalau ada versi baru, lengkap dengan tombol unduh APK/installer. Bisa dimatikan di Pengaturan.
 - Tulisan yang belum disimpan jadi **draft** otomatis, jadi tidak hilang saat pindah aplikasi.
 
 | Desktop: tangkap cepat | Android (tampilan sempit) | Express |

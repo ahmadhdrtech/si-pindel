@@ -3,6 +3,7 @@
 mod db;
 mod error;
 mod meta;
+mod update;
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -543,6 +544,8 @@ struct AppInfo {
     attachments_dir: String,
     platform: &'static str,
     version: &'static str,
+    build: Option<u64>,
+    channel: &'static str,
 }
 
 #[tauri::command]
@@ -559,7 +562,15 @@ fn app_info(state: S) -> AppInfo {
             "desktop"
         },
         version: env!("CARGO_PKG_VERSION"),
+        build: update::current_build(),
+        channel: update::current_channel(),
     }
+}
+
+/// Cek rilis yang lebih baru di GitHub Releases.
+#[tauri::command]
+async fn check_update(state: S<'_>) -> Result<update::UpdateInfo> {
+    update::check(&state.http).await
 }
 
 /// Tulis backup JSON. Desktop: folder Downloads. Android: folder data aplikasi
@@ -816,6 +827,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             capture,
             refetch_meta,
+            check_update,
             list_items,
             get_item,
             suggest_containers,

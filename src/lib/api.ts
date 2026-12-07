@@ -93,6 +93,20 @@ export interface AppInfo {
   attachments_dir: string;
   platform: "desktop" | "android" | "ios";
   version: string;
+  /** Nomor build CI; null = build lokal. */
+  build: number | null;
+  channel: string;
+}
+
+export interface UpdateInfo {
+  available: boolean;
+  current: string;
+  tag: string;
+  name: string;
+  url: string;
+  download_url: string | null;
+  notes: string;
+  published_at: string;
 }
 
 export interface ItemFilter {
@@ -137,6 +151,7 @@ export const api = {
       "cache_info",
     ),
   exportMarkdown: () => invoke<string>("export_markdown"),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
   updateItem: (id: number, patch: ItemPatch) => invoke<Item>("update_item", { id, patch }),
   deleteItem: (id: number) => invoke<void>("delete_item", { id }),
   listTags: () => invoke<[string, number][]>("list_tags"),
