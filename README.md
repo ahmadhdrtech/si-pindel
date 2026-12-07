@@ -45,24 +45,24 @@ Detail lain:
 
 ## Menjalankan dari source
 
-Prasyarat: [prasyarat Tauri 2](https://v2.tauri.app/start/prerequisites/) (Rust, Node 20+, pnpm; untuk Android: Android Studio/SDK, NDK, JDK 17).
+Prasyarat: [prasyarat Tauri 2](https://v2.tauri.app/start/prerequisites/) (Rust, [Bun](https://bun.sh); untuk Android: Android Studio/SDK, NDK, JDK 17).
 
 ```bash
-pnpm install
-pnpm tauri dev               # desktop
-pnpm tauri build             # installer desktop
+bun install
+bun run tauri dev               # desktop
+bun run tauri build             # installer desktop
 
 # Android
-pnpm tauri android init      # sekali saja, membuat src-tauri/gen/android
-pnpm tauri android dev       # ke HP/emulator yang terhubung
-pnpm tauri android build --apk
+bun run tauri android init      # sekali saja, membuat src-tauri/gen/android
+bun run tauri android dev       # ke HP/emulator yang terhubung
+bun run tauri android build --apk
 ```
 
 Tes:
 
 ```bash
 cd src-tauri && cargo test   # database, pencarian, aturan, parser link, thumbnail
-pnpm check                   # type-check Svelte/TypeScript
+bun run check                 # type-check Svelte/TypeScript
 ```
 
 ## Build otomatis (GitHub Actions)
