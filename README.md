@@ -71,7 +71,7 @@ bun run check                 # type-check Svelte/TypeScript
 
 Workflow `.github/workflows/build.yml` menjalankan tes, lalu membangun:
 
-- APK Android (arm64) — diunduh dari tab **Actions → run terbaru → Artifacts**
+- APK Android (arm64) — diunduh dari halaman **[Releases](../../releases)** (bisa dari HP). Push ke `main` atau jalan manual memperbarui pre-release `dev-<branch>`; push tag `v*` (mis. `v0.2.0`) membuat rilis resmi.
 - Installer Linux (`.deb`, `.AppImage`), Windows (`.msi`, `.exe`), macOS (`.dmg`)
 
 APK dari CI ditandatangani dengan kunci sementara kalau secret `ANDROID_KEYSTORE_BASE64` belum diisi. Itu cukup untuk dicoba, tapi untuk update tanpa uninstall, isi secret berikut sekali:
