@@ -7,6 +7,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Nomor build & branch ditanam ke app untuk fitur cek pembaruan.
+env:
+  SIPINDEL_BUILD: ${{ github.run_number }}
+  SIPINDEL_CHANNEL: ${{ github.ref_type == 'tag' && 'main' || github.head_ref || github.ref_name }}
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

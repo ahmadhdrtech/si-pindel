@@ -23,6 +23,19 @@
     cache = await api.cacheInfo().catch(() => null);
   }
 
+  let checking = $state(false);
+  async function checkNow() {
+    checking = true;
+    try {
+      const u = await app.checkUpdate(true);
+      app.notify(u?.available ? `Versi baru ${u.tag} tersedia` : "Sudah versi terbaru ✓");
+    } catch (e) {
+      app.notify(errText(e));
+    } finally {
+      checking = false;
+    }
+  }
+
   async function toggleApp(k: string) {
     await app.saveSetting(k, !app.setting(k, false));
   }
@@ -220,6 +233,23 @@
       </p>
     {/if}
     {#if app.info}<p class="faint path">Lokasi: {app.info.data_dir}</p>{/if}
+  </section>
+
+  <section class="card block">
+    <h2>Pembaruan</h2>
+    <label class="tog"><input type="checkbox" checked={app.setting("check_updates", true)} onchange={() => app.saveSetting("check_updates", !app.setting("check_updates", true))} />
+      <span><b>Cek versi baru otomatis</b><br /><span class="faint">Saat app dibuka (maks. tiap 6 jam), app membaca daftar rilis publik di GitHub. Tidak ada data catatan yang dikirim.</span></span></label>
+    <div class="row wrap">
+      <span class="muted grow">Versi ini: {app.info?.version}{app.info?.build ? ` · build ${app.info.build}` : " · build lokal"}{app.info?.channel && app.info.channel !== "main" ? ` · ${app.info.channel}` : ""}</span>
+      <button onclick={checkNow} disabled={checking || !app.info?.build}>{checking ? "Mengecek…" : "Cek sekarang"}</button>
+    </div>
+    {#if app.update}
+      <p>🎉 <b>{app.update.tag}</b> tersedia.
+        <button class="ghost linkish" onclick={() => app.update && openUrl(app.update.download_url ?? app.update.url)}>Unduh</button></p>
+    {/if}
+    {#if app.info?.platform === "android"}
+      <p class="faint">Di Android, unduh APK lalu buka untuk memasang di atas versi lama. Data tetap aman selama APK ditandatangani dengan kunci yang sama.</p>
+    {/if}
   </section>
 
   <section class="block about">

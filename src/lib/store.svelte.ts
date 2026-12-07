@@ -1,4 +1,4 @@
-import { api, type AppInfo, type Container, type Stats } from "./api";
+import { api, type AppInfo, type Container, type Stats, type UpdateInfo } from "./api";
 
 export type Route =
   | { name: "inbox" }
@@ -55,6 +55,8 @@ class AppStore {
   info = $state<AppInfo | null>(null);
   settings = $state<Record<string, unknown>>({});
   toast = $state<string | null>(null);
+  /** Rilis baru yang tersedia (hasil cek pembaruan). */
+  update = $state<UpdateInfo | null>(null);
   /** Naik setiap kali data berubah supaya view memuat ulang. */
   version = $state(0);
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -97,6 +99,40 @@ class AppStore {
     if (today.getDay() !== day) return false;
     const last = this.setting<number>("last_review_at", 0);
     return new Date(last).toDateString() !== today.toDateString();
+  }
+
+  /**
+   * Cek pembaruan di GitHub Releases. Otomatis paling sering tiap 6 jam,
+   * bisa dimatikan di Pengaturan. `force` = tombol "Cek sekarang".
+   */
+  async checkUpdate(force = false): Promise<UpdateInfo | null> {
+    if (!this.info?.build) return null;
+    if (!force) {
+      if (!this.setting<boolean>("check_updates", true)) return null;
+      const last = Number(localStorage.getItem("sipindel:update-checked") || 0);
+      if (Date.now() - last < 6 * 3600_000) {
+        const cached = localStorage.getItem("sipindel:update");
+        this.update = cached ? (JSON.parse(cached) as UpdateInfo) : null;
+        return this.update;
+      }
+    }
+    const u = await api.checkUpdate();
+    localStorage.setItem("sipindel:update-checked", String(Date.now()));
+    localStorage.setItem("sipindel:update", JSON.stringify(u.available ? u : null));
+    this.update = u.available ? u : null;
+    return u;
+  }
+
+  /** Banner disembunyikan untuk rilis ini (muncul lagi kalau ada rilis lebih baru). */
+  get updateBanner(): UpdateInfo | null {
+    const u = this.update;
+    if (!u) return null;
+    return localStorage.getItem("sipindel:update-dismissed") === u.tag ? null : u;
+  }
+
+  dismissUpdate() {
+    if (this.update) localStorage.setItem("sipindel:update-dismissed", this.update.tag);
+    this.update = this.update ? { ...this.update } : null;
   }
 
   notify(msg: string) {
