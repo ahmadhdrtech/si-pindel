@@ -1,11 +1,10 @@
 import { api, type AppInfo, type Container, type Stats, type UpdateInfo } from "./api";
 
 export type Route =
-  | { name: "inbox" }
+  | { name: "home"; q: string; tag: string }
   | { name: "para"; kind: "project" | "area" | "resource" | "archive" }
   | { name: "container"; id: number }
   | { name: "item"; id: number }
-  | { name: "search"; q: string; tag: string }
   | { name: "express" }
   | { name: "output"; id: number | null; from: number[] }
   | { name: "settings" }
@@ -23,8 +22,6 @@ export function parseHash(hash: string): Route {
       return { name: "container", id: Number(p[1]) };
     case "item":
       return { name: "item", id: Number(p[1]) };
-    case "search":
-      return { name: "search", q: params.get("q") ?? "", tag: params.get("tag") ?? "" };
     case "express":
       return p[1]
         ? {
@@ -40,8 +37,33 @@ export function parseHash(hash: string): Route {
     case "quick":
       return { name: "quick" };
     default:
-      return { name: "inbox" };
+      // "", "home", serta alamat lama "inbox" dan "search" semuanya ke Home.
+      return { name: "home", q: params.get("q") ?? "", tag: params.get("tag") ?? "" };
   }
+}
+
+/** Tingkat halaman: 0 = Home, 1 = menu utama, 2+ = halaman di dalamnya. */
+export function level(r: Route): number {
+  switch (r.name) {
+    case "home":
+      return 0;
+    case "para":
+    case "express":
+    case "settings":
+    case "review":
+    case "quick":
+      return 1;
+    case "container":
+    case "output":
+      return 2;
+    case "item":
+      return 3;
+  }
+}
+
+/** Ganti halaman tanpa menambah riwayat (dipakai tombol kembali Android). */
+export function replaceRoute(path: string) {
+  location.replace(path.startsWith("#") ? path : `#/${path.replace(/^\//, "")}`);
 }
 
 export function go(path: string) {
@@ -57,12 +79,34 @@ class AppStore {
   toast = $state<string | null>(null);
   /** Rilis baru yang tersedia (hasil cek pembaruan). */
   update = $state<UpdateInfo | null>(null);
+  /** Hasil cek terakhir (ada atau tidak ada versi baru) + waktunya. */
+  lastCheck = $state<{ info: UpdateInfo; at: number } | null>(
+    (() => {
+      try {
+        return JSON.parse(localStorage.getItem("sipindel:update-last") || "null");
+      } catch {
+        return null;
+      }
+    })(),
+  );
   /** Naik setiap kali data berubah supaya view memuat ulang. */
   version = $state(0);
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** Halaman daftar terakhir (Home / folder / Review) asal membuka sebuah item. */
+  listHash = "#/";
+  /** Naik saat Ctrl+K: Home memfokuskan kotak cari. */
+  searchFocus = $state(0);
+  /** Home sedang menampilkan hasil cari (tombol kembali membersihkannya dulu). */
+  homeSearching = false;
+  /** Naik untuk meminta Home membersihkan pencarian. */
+  clearSearch = $state(0);
+
   constructor() {
-    window.addEventListener("hashchange", () => (this.route = parseHash(location.hash)));
+    window.addEventListener("hashchange", () => {
+      this.route = parseHash(location.hash);
+      if (this.route.name !== "item") this.listHash = location.hash || "#/";
+    });
   }
 
   get activeContainers() {
@@ -118,6 +162,8 @@ class AppStore {
     }
     const u = await api.checkUpdate();
     localStorage.setItem("sipindel:update-checked", String(Date.now()));
+    this.lastCheck = { info: u, at: Date.now() };
+    localStorage.setItem("sipindel:update-last", JSON.stringify(this.lastCheck));
     localStorage.setItem("sipindel:update", JSON.stringify(u.available ? u : null));
     this.update = u.available ? u : null;
     return u;

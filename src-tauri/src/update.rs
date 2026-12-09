@@ -48,6 +48,9 @@ pub struct UpdateInfo {
     pub download_url: Option<String>,
     pub notes: String,
     pub published_at: String,
+    /// Rilis terbaru di channel ini (walau tidak lebih baru dari yang terpasang).
+    pub latest_tag: String,
+    pub latest_published_at: String,
 }
 
 fn parse_ver(s: &str) -> Option<(u64, u64, u64)> {
@@ -106,8 +109,20 @@ fn choose(
     let cur_ver = parse_ver(version).unwrap_or((0, 0, 0));
     let chan = sanitize(channel);
     let mut best: Option<(u64, (u64, u64, u64), Release)> = None;
+    let mut latest: Option<((u64, u64, u64), u64, String, String)> = None;
     for r in releases.into_iter().filter(|r| !r.draft) {
         let Some((ver, n, rchan)) = parse_tag(&r.tag_name) else { continue };
+        let ours = match (n, rchan.as_deref()) {
+            (Some(_), Some(c)) => c == chan,
+            (None, _) => true,
+            _ => false,
+        };
+        if ours {
+            let key = (ver, n.unwrap_or(u64::MAX));
+            if latest.as_ref().map_or(true, |(v, k, _, _)| key > (*v, *k)) {
+                latest = Some((ver, key.1, r.tag_name.clone(), r.published_at.clone().unwrap_or_default()));
+            }
+        }
         let newer = match (n, rchan.as_deref()) {
             (Some(n), Some(c)) if c == chan => n > build,
             (None, _) => ver > cur_ver,
@@ -122,6 +137,7 @@ fn choose(
         }
     }
     let current = format!("{version} (build {build})");
+    let (latest_tag, latest_published_at) = latest.map(|(_, _, t, p)| (t, p)).unwrap_or_default();
     match best {
         None => UpdateInfo {
             available: false,
@@ -132,6 +148,8 @@ fn choose(
             download_url: None,
             notes: String::new(),
             published_at: String::new(),
+            latest_tag,
+            latest_published_at,
         },
         Some((_, _, r)) => UpdateInfo {
             available: true,
@@ -142,6 +160,8 @@ fn choose(
             url: r.html_url,
             notes: r.body.unwrap_or_default().chars().take(600).collect(),
             published_at: r.published_at.unwrap_or_default(),
+            latest_tag,
+            latest_published_at,
         },
     }
 }
@@ -220,6 +240,7 @@ mod tests {
 
         let none = choose(vec![rel("v0.2.0-build.12", &[])], "0.2.0", 12, "main", "android");
         assert!(!none.available);
+        assert_eq!(none.latest_tag, "v0.2.0-build.12");
 
         let branch = choose(vec![rel("v0.2.0-feat-x.30", &[])], "0.2.0", 20, "feat/x", "android");
         assert_eq!(branch.tag, "v0.2.0-feat-x.30");

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { writeText } from "@tauri-apps/plugin-clipboard-manager";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, capturePlugin, errText, formatBytes, PARA_LABEL, REVIEW_DAYS, SOURCE_LABEL, type Rule } from "../lib/api";
+  import { api, capturePlugin, errText, formatBytes, timeAgo, PARA_LABEL, REVIEW_DAYS, SOURCE_LABEL, type Rule } from "../lib/api";
   import { app } from "../lib/store.svelte";
 
   let settings = $state<Record<string, unknown>>({});
@@ -239,14 +239,31 @@
     <h2>Pembaruan</h2>
     <label class="tog"><input type="checkbox" checked={app.setting("check_updates", true)} onchange={() => app.saveSetting("check_updates", !app.setting("check_updates", true))} />
       <span><b>Cek versi baru otomatis</b><br /><span class="faint">Saat app dibuka (maks. tiap 6 jam), app membaca daftar rilis publik di GitHub. Tidak ada data catatan yang dikirim.</span></span></label>
-    <div class="row wrap">
-      <span class="muted grow">Versi ini: {app.info?.version}{app.info?.build ? ` · build ${app.info.build}` : " · build lokal"}{app.info?.channel && app.info.channel !== "main" ? ` · ${app.info.channel}` : ""}</span>
-      <button onclick={checkNow} disabled={checking || !app.info?.build}>{checking ? "Mengecek…" : "Cek sekarang"}</button>
+    <div class="versions">
+      <span class="muted">Versi terpasang</span>
+      <b>v{app.info?.version}{app.info?.build ? ` · build ${app.info.build}` : " · build lokal"}{app.info?.channel && app.info.channel !== "main" ? ` · ${app.info.channel}` : ""}</b>
+      <span class="muted">Versi terbaru</span>
+      {#if app.lastCheck?.info.latest_tag}
+        <b>
+          {app.lastCheck.info.latest_tag}
+          {#if app.lastCheck.info.latest_published_at}<span class="faint"> · {new Date(app.lastCheck.info.latest_published_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}</span>{/if}
+          {#if app.lastCheck.info.available}<span class="chip accent">bisa diupdate</span>{:else}<span class="chip brand">sudah terbaru ✓</span>{/if}
+        </b>
+      {:else}
+        <span class="faint">{app.info?.build ? "belum dicek" : "cek pembaruan hanya untuk build dari GitHub"}</span>
+      {/if}
+      {#if app.lastCheck}
+        <span class="muted">Dicek</span>
+        <span class="faint">{timeAgo(app.lastCheck.at)}</span>
+      {/if}
     </div>
-    {#if app.update}
-      <p>🎉 <b>{app.update.tag}</b> tersedia.
-        <button class="ghost linkish" onclick={() => app.update && openUrl(app.update.download_url ?? app.update.url)}>Unduh</button></p>
-    {/if}
+    <div class="row wrap">
+      <button onclick={checkNow} disabled={checking || !app.info?.build}>{checking ? "Mengecek…" : "Cek sekarang"}</button>
+      {#if app.update}
+        <button class="primary" onclick={() => app.update && openUrl(app.update.download_url ?? app.update.url)}>⬇️ Unduh {app.update.tag}</button>
+        <button class="ghost" onclick={() => app.update && openUrl(app.update.url)}>Lihat perubahan</button>
+      {/if}
+    </div>
     {#if app.info?.platform === "android"}
       <p class="faint">Di Android, unduh APK lalu buka untuk memasang di atas versi lama. Data tetap aman selama APK ditandatangani dengan kunci yang sama.</p>
     {/if}
@@ -261,6 +278,19 @@
 </div>
 
 <style>
+  .versions {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.35rem 1rem;
+    align-items: center;
+  }
+  .versions b {
+    font-weight: 600;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
   .block {
     padding: 1rem;
     display: grid;

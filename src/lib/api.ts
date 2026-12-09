@@ -107,6 +107,8 @@ export interface UpdateInfo {
   download_url: string | null;
   notes: string;
   published_at: string;
+  latest_tag: string;
+  latest_published_at: string;
 }
 
 export interface ItemFilter {

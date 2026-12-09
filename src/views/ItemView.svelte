@@ -117,7 +117,7 @@
     await api.deleteItem(item.id);
     app.notify("Item dihapus");
     await app.refresh();
-    history.length > 1 ? history.back() : go("inbox");
+    go(app.listHash);
   }
 
   async function copyMarkdown() {
@@ -153,7 +153,7 @@
     <div class="empty">Item tidak ditemukan.</div>
   {:else if item}
     <div class="row">
-      <button class="ghost back" onclick={() => (history.length > 1 ? history.back() : go("inbox"))}>← Kembali</button>
+      <button class="ghost back" onclick={() => (go(app.listHash))}>← Kembali</button>
       <span class="grow"></span>
       <button class="ghost icon" title={item.pinned ? "Lepas sematan" : "Sematkan"} onclick={() => patch({ pinned: !item!.pinned })}>
         {item.pinned ? "📌" : "📍"}
