@@ -96,7 +96,7 @@ object Updater {
     }
 
     fun install(activity: Activity, apk: File) {
-        val uri = UpdateFileProvider.getUriForFile(activity, activity.packageName + ".sipindel.updates", apk)
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, activity.packageName + ".sipindel.updates", apk)
         val i = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
