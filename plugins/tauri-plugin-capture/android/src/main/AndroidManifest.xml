@@ -11,7 +11,20 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
+    <!-- Update dari dalam app: membuka layar "Pasang" Android untuk APK rilis baru -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <application>
+        <provider
+            android:name="com.sipindel.capture.UpdateFileProvider"
+            android:authorities="${applicationId}.sipindel.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/sipindel_update_paths" />
+        </provider>
+
         <!-- Target "Bagikan → Si Pindel" dari YouTube, Instagram, TikTok, Telegram, WhatsApp, browser -->
         <activity
             android:name="com.sipindel.capture.ShareActivity"

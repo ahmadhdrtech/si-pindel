@@ -66,6 +66,53 @@ class CapturePlugin(private val activity: Activity) : Plugin(activity) {
         return o
     }
 
+    /**
+     * Unduh APK rilis (args.url) lalu buka layar pasang Android.
+     * Hasil: status = "installing" | "needs_permission". Progres lewat event "update-progress".
+     */
+    @Command
+    fun installUpdate(invoke: Invoke) {
+        val url = invoke.getArgs().getString("url", "")
+        if (url.isNullOrBlank()) {
+            invoke.reject("Link update kosong")
+            return
+        }
+        if (!Updater.canInstall(activity)) {
+            Updater.openInstallPermission(activity)
+            val r = JSObject()
+            r.put("status", "needs_permission")
+            invoke.resolve(r)
+            return
+        }
+        Thread {
+            try {
+                val apk = Updater.download(activity, url) { done, total ->
+                    val p = JSObject()
+                    p.put("done", done)
+                    p.put("total", total)
+                    trigger("update-progress", p)
+                }
+                val problem = Updater.check(activity, apk)
+                if (problem != null) {
+                    invoke.reject(problem)
+                    return@Thread
+                }
+                activity.runOnUiThread {
+                    try {
+                        Updater.install(activity, apk)
+                        val r = JSObject()
+                        r.put("status", "installing")
+                        invoke.resolve(r)
+                    } catch (e: Exception) {
+                        invoke.reject(e.message ?: "Gagal membuka layar pasang")
+                    }
+                }
+            } catch (e: Exception) {
+                invoke.reject(e.message ?: "Gagal mengunduh update")
+            }
+        }.start()
+    }
+
     @Command
     fun safeArea(invoke: Invoke) {
         invoke.resolve(safeAreaJson())

@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "start_bubble",
     "stop_bubble",
     "safe_area",
+    "install_update",
 ];
 
 fn main() {

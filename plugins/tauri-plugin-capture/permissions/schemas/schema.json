@@ -307,6 +307,18 @@
           "markdownDescription": "Denies the get_pending_shares command without any pre-configured scope."
         },
         {
+          "description": "Enables the install_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-install-update",
+          "markdownDescription": "Enables the install_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the install_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-install-update",
+          "markdownDescription": "Denies the install_update command without any pre-configured scope."
+        },
+        {
           "description": "Enables the overlay_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-overlay-status",
@@ -367,10 +379,10 @@
           "markdownDescription": "Denies the stop_bubble command without any pre-configured scope."
         },
         {
-          "description": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`\n- `allow-safe-area`",
+          "description": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`\n- `allow-safe-area`\n- `allow-install-update`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`\n- `allow-safe-area`"
+          "markdownDescription": "Izin bawaan plugin capture Si Pindel\n#### This default permission set includes:\n\n- `allow-get-pending-shares`\n- `allow-overlay-status`\n- `allow-request-overlay-permission`\n- `allow-start-bubble`\n- `allow-stop-bubble`\n- `allow-safe-area`\n- `allow-install-update`"
         }
       ]
     }

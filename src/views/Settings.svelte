@@ -260,12 +260,16 @@
     <div class="row wrap">
       <button onclick={checkNow} disabled={checking || !app.info?.build}>{checking ? "Mengecek…" : "Cek sekarang"}</button>
       {#if app.update}
-        <button class="primary" onclick={() => app.update && openUrl(app.update.download_url ?? app.update.url)}>⬇️ Unduh {app.update.tag}</button>
+        {#if app.updating}
+          <span class="muted">Mengunduh {app.updating.total > 0 ? `${Math.round((app.updating.done / app.updating.total) * 100)}%` : formatBytes(app.updating.done)}…</span>
+        {:else}
+          <button class="primary" onclick={() => app.installUpdate()}>⬆️ Update ke {app.update.tag}</button>
+        {/if}
         <button class="ghost" onclick={() => app.update && openUrl(app.update.url)}>Lihat perubahan</button>
       {/if}
     </div>
     {#if app.info?.platform === "android"}
-      <p class="faint">Di Android, unduh APK lalu buka untuk memasang di atas versi lama. Data tetap aman selama APK ditandatangani dengan kunci yang sama.</p>
+      <p class="faint">Update dipasang di atas versi lama, jadi catatan kamu tetap ada. Pertama kali, Android akan minta izin “Instal aplikasi tak dikenal” untuk Si Pindel.</p>
     {/if}
   </section>
 

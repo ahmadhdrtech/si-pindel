@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, applySafeArea, capturePlugin, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
+  import { api, applySafeArea, capturePlugin, formatBytes, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
   import { onBackButtonPress, exit } from "@tauri-apps/api/app";
   import { app, go, level, replaceRoute } from "./lib/store.svelte";
   import Home from "./views/Home.svelte";
@@ -173,7 +173,11 @@
         {@const u = app.updateBanner}
         <div class="update" role="status">
           <span class="grow">🎉 Versi baru <b>{u.tag}</b> tersedia.</span>
-          <button class="primary" onclick={() => openUrl(u.download_url ?? u.url)}>Unduh</button>
+          {#if app.updating}
+            <span class="muted">Mengunduh {app.updating.total > 0 ? `${Math.round((app.updating.done / app.updating.total) * 100)}%` : formatBytes(app.updating.done)}…</span>
+          {:else}
+            <button class="primary" onclick={() => app.installUpdate()}>Update sekarang</button>
+          {/if}
           <button class="ghost" onclick={() => openUrl(u.url)}>Lihat</button>
           <button class="ghost" onclick={() => app.dismissUpdate()} title="Ingatkan lagi kalau ada versi yang lebih baru">Nanti</button>
         </div>

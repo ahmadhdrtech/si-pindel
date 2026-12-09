@@ -55,6 +55,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             commands::start_bubble,
             commands::stop_bubble,
             commands::safe_area,
+            commands::install_update,
         ])
         .setup(|app, api| {
             #[cfg(mobile)]

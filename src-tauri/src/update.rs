@@ -255,3 +255,35 @@ mod tests {
         assert!(!choose(vec![rel("v0.2.0", &[])], "0.2.0", 12, "main", "windows").available);
     }
 }
+
+/// Desktop: unduh installer rilis ke folder sementara. `progress(done, total)`.
+#[cfg(desktop)]
+pub async fn download_installer(
+    url: &str,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> crate::Result<std::path::PathBuf> {
+    let c = reqwest::Client::builder()
+        .user_agent("Si-Pindel-app")
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .build()?;
+    let mut resp = c.get(url).send().await?.error_for_status()?;
+    let total = resp.content_length();
+    let name = url.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("si-pindel-update");
+    let dir = std::env::temp_dir().join("si-pindel-update");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(name);
+    let mut file = std::fs::File::create(&path)?;
+    let mut done = 0u64;
+    let mut last = 0u64;
+    while let Some(chunk) = resp.chunk().await? {
+        std::io::Write::write_all(&mut file, &chunk)?;
+        done += chunk.len() as u64;
+        if done - last > 256 * 1024 {
+            last = done;
+            progress(done, total);
+        }
+    }
+    progress(done, total);
+    Ok(path)
+}

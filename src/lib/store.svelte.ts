@@ -1,4 +1,5 @@
-import { api, type AppInfo, type Container, type Stats, type UpdateInfo } from "./api";
+import { listen } from "@tauri-apps/api/event";
+import { api, capturePlugin, errText, type AppInfo, type Container, type Stats, type UpdateInfo } from "./api";
 
 export type Route =
   | { name: "home"; q: string; tag: string }
@@ -167,6 +168,47 @@ class AppStore {
     localStorage.setItem("sipindel:update", JSON.stringify(u.available ? u : null));
     this.update = u.available ? u : null;
     return u;
+  }
+
+  /** Progres update yang sedang berjalan (byte). */
+  updating = $state<{ done: number; total: number } | null>(null);
+
+  /**
+   * Update dari dalam app. Android: unduh APK lalu buka layar "Pasang" (data tetap,
+   * karena paket & kuncinya sama). Desktop: unduh installer lalu jalankan.
+   */
+  async installUpdate() {
+    const u = this.update;
+    if (!u || this.updating) return;
+    const url = u.download_url;
+    if (!url) {
+      this.notify("File untuk perangkat ini tidak ada di rilis, buka halaman rilisnya");
+      return;
+    }
+    this.updating = { done: 0, total: -1 };
+    const onP = (p: { done: number; total: number }) => (this.updating = { done: p.done, total: p.total });
+    let stop: (() => void) | undefined;
+    try {
+      if (this.info?.platform === "android") {
+        const l = await capturePlugin.onUpdateProgress(onP);
+        stop = () => l.unregister();
+        const r = await capturePlugin.installUpdate(url);
+        if (r.status === "needs_permission") {
+          this.notify("Izinkan “Instal aplikasi tak dikenal” untuk Si Pindel, lalu tekan Update lagi");
+        } else {
+          this.notify("Tekan “Update” di layar Android. Data kamu tetap aman.");
+        }
+      } else {
+        stop = await listen<{ done: number; total: number }>("update-progress", (e) => onP(e.payload));
+        await api.installUpdateDesktop(url);
+        this.notify("Installer dibuka. Ikuti langkahnya; data kamu tetap aman.");
+      }
+    } catch (e) {
+      this.notify(errText(e));
+    } finally {
+      stop?.();
+      this.updating = null;
+    }
   }
 
   /** Banner disembunyikan untuk rilis ini (muncul lagi kalau ada rilis lebih baru). */

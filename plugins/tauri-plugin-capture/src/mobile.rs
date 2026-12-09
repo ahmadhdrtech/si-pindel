@@ -23,8 +23,10 @@ pub struct Capture<R: Runtime>(PluginHandle<R>);
 
 impl<R: Runtime> Capture<R> {
     pub fn call(&self, method: &str) -> crate::Result<Value> {
-        self.0
-            .run_mobile_plugin::<Value>(method, crate::empty())
-            .map_err(Into::into)
+        self.call_with(method, crate::empty())
+    }
+
+    pub fn call_with(&self, method: &str, args: Value) -> crate::Result<Value> {
+        self.0.run_mobile_plugin::<Value>(method, args).map_err(Into::into)
     }
 }

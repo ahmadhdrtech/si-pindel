@@ -7,4 +7,5 @@ permissions = [
   "allow-start-bubble",
   "allow-stop-bubble",
   "allow-safe-area",
+  "allow-install-update",
 ]
