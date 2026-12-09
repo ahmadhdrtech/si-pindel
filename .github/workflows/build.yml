@@ -120,6 +120,10 @@ jobs:
         run: |
           export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
           echo "NDK_HOME=$NDK_HOME"
+          # versionCode naik tiap build supaya Android mau memasang update di atas versi lama.
+          VC=$((100000 + SIPINDEL_BUILD))
+          jq --argjson vc "$VC" '.bundle.android.versionCode = $vc' src-tauri/tauri.conf.json > conf.tmp && mv conf.tmp src-tauri/tauri.conf.json
+          echo "versionCode=$VC"
           bun run tauri android init --ci
           bun run tauri android build --apk --target aarch64 --ci
       - name: Sign APK

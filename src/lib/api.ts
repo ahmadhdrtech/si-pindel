@@ -107,6 +107,8 @@ export interface UpdateInfo {
   download_url: string | null;
   notes: string;
   published_at: string;
+  latest_tag: string;
+  latest_published_at: string;
 }
 
 export interface ItemFilter {
@@ -152,6 +154,7 @@ export const api = {
     ),
   exportMarkdown: () => invoke<string>("export_markdown"),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  installUpdateDesktop: (url: string) => invoke<string>("install_update_desktop", { url }),
   updateItem: (id: number, patch: ItemPatch) => invoke<Item>("update_item", { id, patch }),
   deleteItem: (id: number) => invoke<void>("delete_item", { id }),
   listTags: () => invoke<[string, number][]>("list_tags"),
@@ -211,6 +214,9 @@ export const capturePlugin = {
   stopBubble: () => invoke("plugin:capture|stop_bubble"),
   onShare: (cb: () => void) => addPluginListener("capture", "share", cb),
   safeArea: () => invoke<SafeArea>("plugin:capture|safe_area"),
+  installUpdate: (url: string) => invoke<{ status: string }>("plugin:capture|install_update", { url }),
+  onUpdateProgress: (cb: (p: { done: number; total: number }) => void) =>
+    addPluginListener<{ done: number; total: number }>("capture", "update-progress", cb),
   onInsets: (cb: (s: SafeArea) => void) => addPluginListener<SafeArea>("capture", "insets", cb),
 };
 

@@ -1,13 +1,13 @@
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { api, applySafeArea, capturePlugin, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
-  import { app, go } from "./lib/store.svelte";
-  import Inbox from "./views/Inbox.svelte";
+  import { api, applySafeArea, capturePlugin, formatBytes, setDirs, PARA_LABEL, type ParaKind, type PendingShare } from "./lib/api";
+  import { onBackButtonPress, exit } from "@tauri-apps/api/app";
+  import { app, go, level, replaceRoute } from "./lib/store.svelte";
+  import Home from "./views/Home.svelte";
   import Para from "./views/Para.svelte";
   import ContainerView from "./views/ContainerView.svelte";
   import ItemView from "./views/ItemView.svelte";
-  import Search from "./views/Search.svelte";
   import Express from "./views/Express.svelte";
   import OutputEditor from "./views/OutputEditor.svelte";
   import Settings from "./views/Settings.svelte";
@@ -29,6 +29,44 @@
     } catch {}
   }
 
+  /**
+   * Tombol kembali Android mengikuti hirarki, bukan riwayat panjang:
+   * item → daftar asalnya, folder → PARA, menu utama → Home,
+   * Home → "tekan sekali lagi untuk keluar".
+   */
+  let lastBackAt = 0;
+  function handleBack() {
+    if (sheet) {
+      sheet = null;
+      return;
+    }
+    const r = app.route;
+    if (r.name === "home" && app.homeSearching) {
+      app.clearSearch++;
+      return;
+    }
+    switch (r.name) {
+      case "item": {
+        const back = app.listHash && !app.listHash.startsWith("#/item") ? app.listHash : "#/";
+        return replaceRoute(back);
+      }
+      case "container": {
+        const c = app.container(r.id);
+        return replaceRoute(c?.archived ? "para/archive" : `para/${c?.kind ?? "project"}`);
+      }
+      case "output":
+        return replaceRoute("express");
+    }
+    if (level(r) > 0) return replaceRoute("home");
+    const now = Date.now();
+    if (now - lastBackAt < 2000) {
+      exit(0).catch(() => {});
+    } else {
+      lastBackAt = now;
+      app.notify("Tekan kembali sekali lagi untuk keluar");
+    }
+  }
+
   $effect(() => {
     let unlisten: (() => void) | undefined;
     (async () => {
@@ -43,6 +81,7 @@
       const un = await listen("item-updated", () => app.refresh());
       unlisten = un;
       if (app.info.platform === "android") {
+        onBackButtonPress(handleBack).catch(() => {});
         capturePlugin.safeArea().then(applySafeArea).catch(() => {});
         capturePlugin.onInsets(applySafeArea).catch(() => {});
         await checkShares();
@@ -66,7 +105,8 @@
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        go("search");
+        if (app.route.name !== "home") go("home");
+        app.searchFocus++;
       }
     };
     window.addEventListener("keydown", onKey);
@@ -102,11 +142,11 @@
         </div>
       </div>
       <div class="group faint">CODE</div>
-      <a href="#/inbox" class:active={r.name === "inbox"}>📥 Inbox {#if app.stats?.inbox}<span class="count">{app.stats.inbox}</span>{/if}</a>
+      <a href="#/" class:active={r.name === "home"}>🏠 Home {#if app.stats?.inbox}<span class="count">{app.stats.inbox}</span>{/if}</a>
       {#if app.stats?.inbox}
         <a class="sub" href="#/review" class:active={r.name === "review"}>Review satu per satu{app.reviewDue ? " · hari ini" : ""}</a>
       {/if}
-      <a href="#/search" class:active={r.name === "search"}>🔎 Cari <span class="faint kbd">Ctrl K</span></a>
+      <button class="ghost navbtn" onclick={() => (app.route.name !== "home" && go("home"), app.searchFocus++)}>🔎 Cari <span class="faint kbd">Ctrl K</span></button>
       <a href="#/express" class:active={r.name === "express" || r.name === "output"}>✍️ Express</a>
       <div class="group faint">PARA</div>
       {#each paraKinds as k}
@@ -133,7 +173,11 @@
         {@const u = app.updateBanner}
         <div class="update" role="status">
           <span class="grow">🎉 Versi baru <b>{u.tag}</b> tersedia.</span>
-          <button class="primary" onclick={() => openUrl(u.download_url ?? u.url)}>Unduh</button>
+          {#if app.updating}
+            <span class="muted">Mengunduh {app.updating.total > 0 ? `${Math.round((app.updating.done / app.updating.total) * 100)}%` : formatBytes(app.updating.done)}…</span>
+          {:else}
+            <button class="primary" onclick={() => app.installUpdate()}>Update sekarang</button>
+          {/if}
           <button class="ghost" onclick={() => openUrl(u.url)}>Lihat</button>
           <button class="ghost" onclick={() => app.dismissUpdate()} title="Ingatkan lagi kalau ada versi yang lebih baru">Nanti</button>
         </div>
@@ -147,16 +191,14 @@
       {/if}
       {#if !ready}
         <div class="empty">Memuat…</div>
-      {:else if r.name === "inbox"}
-        <Inbox />
+      {:else if r.name === "home"}
+        <Home q={r.q} tag={r.tag} />
       {:else if r.name === "para"}
         {#key r.kind}<Para kind={r.kind} />{/key}
       {:else if r.name === "container"}
         {#key r.id}<ContainerView id={r.id} />{/key}
       {:else if r.name === "item"}
         {#key r.id}<ItemView id={r.id} />{/key}
-      {:else if r.name === "search"}
-        <Search q={r.q} tag={r.tag} />
       {:else if r.name === "express"}
         <Express />
       {:else if r.name === "output"}
@@ -169,9 +211,8 @@
     </main>
 
     <nav class="bottom">
-      <a href="#/inbox" class:active={r.name === "inbox" || r.name === "review"}><span>📥</span>Inbox</a>
+      <a href="#/" class:active={r.name === "home" || r.name === "review"}><span>🏠</span>Home{#if app.stats?.inbox}<i class="dot">{app.stats.inbox}</i>{/if}</a>
       <a href="#/para/project" class:active={isPara}><span>🗂️</span>PARA</a>
-      <a href="#/search" class:active={r.name === "search"}><span>🔎</span>Cari</a>
       <a href="#/express" class:active={r.name === "express" || r.name === "output"}><span>✍️</span>Express</a>
       <a href="#/settings" class:active={r.name === "settings"}><span>⚙️</span>Atur</a>
     </nav>
@@ -258,6 +299,17 @@
   .kbd {
     margin-left: auto;
     font-size: 0.7rem;
+  }
+  .navbtn {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    text-align: left;
+    font: inherit;
+    color: var(--ink);
+    width: 100%;
   }
   .quickbtn {
     text-align: left;
@@ -349,7 +401,7 @@
     }
     .bottom {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       border-top: 1px solid var(--line);
       background: var(--surface);
       padding-bottom: var(--safe-b);
@@ -363,8 +415,24 @@
       text-decoration: none;
       color: var(--ink-2);
     }
+    .bottom a {
+      position: relative;
+    }
     .bottom a span {
       font-size: 1.15rem;
+    }
+    .bottom .dot {
+      position: absolute;
+      top: 0.2rem;
+      left: calc(50% + 0.5rem);
+      font-style: normal;
+      font-size: 0.65rem;
+      font-weight: 700;
+      background: var(--accent);
+      color: #2b1d05;
+      border-radius: 999px;
+      padding: 0 0.35rem;
+      line-height: 1.3;
     }
     .bottom a.active {
       color: var(--brand);

@@ -87,7 +87,7 @@
       <span class="big">🎉</span>
       <h2>Inbox kosong!</h2>
       <p>{done ? `${done} item sudah diatur.` : "Tidak ada yang perlu direview."} Sampai review berikutnya.</p>
-      <button class="primary" onclick={() => go("inbox")}>Kembali ke Inbox</button>
+      <button class="primary" onclick={() => go("home")}>Kembali ke Home</button>
     </div>
   {:else}
     <article class="card item">

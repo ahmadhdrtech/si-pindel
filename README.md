@@ -14,7 +14,7 @@ Semua data tersimpan **lokal** di perangkat (SQLite). Tanpa akun, tanpa server, 
 | **Organize** | Semua masuk **Inbox** dulu, lalu pindahkan ke Project / Area / Resource. Project bisa punya tenggat, selesai → **Arsipkan**. **Aturan otomatis** (tanpa AI): domain, kata kunci, atau sumber → langsung ke tempatnya dan/atau diberi tag. Tag `#bebas`. **Saran folder** (tanpa AI) dari aturan, kata kunci nama/deskripsi folder, situs dan kreator yang sama, tag, dan aktivitas terakhir, lengkap dengan alasannya. **Review satu per satu**: item Inbox terlama dulu, dengan pertanyaan “buat proyek mana ini berguna?” dan pengingat mingguan; item >14 hari ditandai ⏰. Satu catatan bisa **ditautkan** ke beberapa project tanpa dipindah. Project bisa jadi **bagian dari Area**. |
 | **Distill** | Progressive summarization: lapis 1 highlight, lapis 2 tandai inti (★), lapis 3 ringkasan versi sendiri. |
 | **Express** | Editor tulisan yang menarik highlight/ringkasan dari item sumber, lalu salin sebagai Markdown. |
-| **Cari** | Full-text search (SQLite FTS5) ke judul, deskripsi, catatan, highlight, ringkasan, tag, dan URL. Filter sumber dan tag. `Ctrl+K`. |
+| **Home + Cari** | Halaman utama menggabungkan kotak tangkap, Inbox, dan pencarian. Full-text search (SQLite FTS5) ke judul, deskripsi, catatan, highlight, ringkasan, tag, dan URL. Filter sumber dan tag. `Ctrl+K`. Di Android, tombol kembali mengikuti hirarki halaman dan di Home perlu ditekan dua kali untuk keluar. |
 
 Detail lain:
 
@@ -25,7 +25,7 @@ Detail lain:
 - Batas cache thumbnail (default 200 MB): kalau lewat, thumbnail yang paling lama tidak dibuka dihapus duluan; link dan catatan tetap aman.
 - Catatan terkait di halaman item (situs/kreator/tag yang sama).
 - Mode gelap mengikuti sistem.
-- **Cek pembaruan**: app membaca daftar rilis di GitHub saat dibuka (maks. tiap 6 jam) dan menampilkan banner kalau ada versi baru, lengkap dengan tombol unduh APK/installer. Bisa dimatikan di Pengaturan.
+- **Cek pembaruan**: app membaca daftar rilis di GitHub saat dibuka (maks. tiap 6 jam) dan menampilkan banner kalau ada versi baru, lengkap dengan tombol unduh APK/installer. Pengaturan menampilkan versi terpasang dan versi terbaru. Bisa dimatikan.
 - Tulisan yang belum disimpan jadi **draft** otomatis, jadi tidak hilang saat pindah aplikasi.
 
 | Desktop: tangkap cepat | Android (tampilan sempit) | Express |

@@ -567,6 +567,44 @@ fn app_info(state: S) -> AppInfo {
     }
 }
 
+/// Desktop: unduh installer rilis baru lalu jalankan. Installer memasang di atas
+/// versi lama (data di folder app tidak tersentuh). Windows: app ditutup supaya
+/// installer bisa mengganti file.
+#[cfg(desktop)]
+#[tauri::command]
+async fn install_update_desktop(app: AppHandle, url: String) -> Result<String> {
+    let lower = url.to_lowercase();
+    if !(lower.ends_with(".exe") || lower.ends_with(".msi") || lower.ends_with(".dmg") || lower.ends_with(".deb")) {
+        return Err(Error::Msg("Untuk sistem ini, unduh manual dari halaman rilis".into()));
+    }
+    let a = app.clone();
+    let path = update::download_installer(&url, move |done, total| {
+        let _ = a.emit("update-progress", serde_json::json!({ "done": done, "total": total.map(|t| t as i64).unwrap_or(-1) }));
+    })
+    .await?;
+    tauri_plugin_opener::open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| Error::Msg(format!("Gagal membuka installer: {e}")))?;
+    if cfg!(target_os = "windows") {
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio_sleep(1500).await;
+            a.exit(0);
+        });
+    }
+    Ok(path.to_string_lossy().into())
+}
+
+#[cfg(desktop)]
+async fn tokio_sleep(ms: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_millis(ms))).await;
+}
+
+#[cfg(mobile)]
+#[tauri::command]
+async fn install_update_desktop() -> Result<String> {
+    Err(Error::Msg("hanya untuk desktop".into()))
+}
+
 /// Cek rilis yang lebih baru di GitHub Releases.
 #[tauri::command]
 async fn check_update(state: S<'_>) -> Result<update::UpdateInfo> {
@@ -828,6 +866,7 @@ pub fn run() {
             capture,
             refetch_meta,
             check_update,
+            install_update_desktop,
             list_items,
             get_item,
             suggest_containers,

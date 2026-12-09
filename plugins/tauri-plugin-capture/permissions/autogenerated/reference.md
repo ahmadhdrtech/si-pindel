@@ -10,6 +10,7 @@ Izin bawaan plugin capture Si Pindel
 - `allow-start-bubble`
 - `allow-stop-bubble`
 - `allow-safe-area`
+- `allow-install-update`
 
 ## Permission Table
 
@@ -42,6 +43,32 @@ Enables the get_pending_shares command without any pre-configured scope.
 <td>
 
 Denies the get_pending_shares command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`capture:allow-install-update`
+
+</td>
+<td>
+
+Enables the install_update command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`capture:deny-install-update`
+
+</td>
+<td>
+
+Denies the install_update command without any pre-configured scope.
 
 </td>
 </tr>
